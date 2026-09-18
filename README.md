@@ -1,6 +1,6 @@
 # richpyro
 
-A complete, easy-to-call wrapper around [kurigram](https://github.com/kurimuzon/kurigram)'s
+A complete, easy-to-call wrapper around Pyrogram's
 **Rich Messages** (Telegram Bot API 10.1+ `InputRichMessage` / `InputRichBlock*` /
 `RichText*`, plus `Client.send_rich_message`, `Message.edit_text(rich_message=...)`
 and `Message.reply_rich`).
