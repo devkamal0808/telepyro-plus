@@ -1,6 +1,6 @@
 # richpyro
 
-A complete, easy-to-call wrapper around Pyrogram's
+A complete, easy-to-call wrapper around [kurigram](https://github.com/kurimuzon/kurigram)'s
 **Rich Messages** (Telegram Bot API 10.1+ `InputRichMessage` / `InputRichBlock*` /
 `RichText*`, plus `Client.send_rich_message`, `Message.edit_text(rich_message=...)`
 and `Message.reply_rich`).
@@ -13,6 +13,12 @@ have to think about them.
 ```bash
 pip install richpyro
 ```
+
+📖 **Full documentation: [docs/README.md](docs/README.md)** — installation,
+every text style, every block type, a complete buttons-and-callbacks guide
+(where to pass `callback_data`, how to catch a tap, how to edit the message
+afterwards), the full `send()`/`edit()`/`reply()` reference, a runnable
+full bot example, and a troubleshooting page for real errors.
 
 ## Why
 
