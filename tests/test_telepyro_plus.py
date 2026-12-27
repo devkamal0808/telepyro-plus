@@ -907,3 +907,144 @@ def test_delivery_schedule_edit_markup_and_media_wrappers():
     assert bot.calls[-1][4]["reply_markup"] is None
     run(tp.copy_message(bot, "-100222", "-100111", 5, reply_markup=tp.buttons(tp.btn("OK", "ok", style=tp.Style.PRIMARY))))
     assert isinstance(bot.calls[-1][4]["reply_markup"], types.InlineKeyboardMarkup)
+
+
+def test_reply_answer_and_forward_compatible_kwargs():
+    class StrictSendClient(FakeClient):
+        async def send_rich_message(self, chat_id, rich_message, message_thread_id=None, protect_content=None, reply_markup=None):
+            self.calls.append(("strict_rich", chat_id, {"rich_message": rich_message, "message_thread_id": message_thread_id, "protect_content": protect_content, "reply_markup": reply_markup}))
+            return FakeMessage(self, chat_id, 111)
+
+        async def send_message(self, chat_id, text, entities=None, schedule_date=None, repeat_period=None, paid_message_star_count=None, reply_markup=None, parse_mode=None):
+            self.calls.append(("strict_plain", chat_id, text, {"entities": entities, "schedule_date": schedule_date, "repeat_period": repeat_period, "paid_message_star_count": paid_message_star_count, "reply_markup": reply_markup, "parse_mode": parse_mode}))
+            return FakeMessage(self, chat_id, 112)
+
+    class InboundMessage(types.Message):
+        def __init__(self, client, chat_id: int, msg_id: int):
+            self._client = client
+            self.chat = FakeChat(chat_id)
+            self.id = msg_id
+            self.message_thread_id = 88
+            self.direct_messages_topic_id = None
+            self.business_connection_id = "biz_1"
+            self.recorded = []
+
+        async def reply_rich(self, rich_message, reply_markup=None, protect_content=None):
+            self.recorded.append(("reply_rich", rich_message, reply_markup, protect_content))
+            return "replied_rich"
+
+        async def reply_text(self, text, entities=None, reply_markup=None, parse_mode=None):
+            self.recorded.append(("reply_text", text, entities, reply_markup))
+            return "replied_text"
+
+        async def answer_rich(self, rich_message, reply_markup=None, effect_id=None):
+            self.recorded.append(("answer_rich", rich_message, reply_markup, effect_id))
+            return "answered_rich"
+
+    bot = StrictSendClient(is_bot=True)
+    user = StrictSendClient(is_bot=False)
+
+    # Scheduled send filters and forwards extra Layer 238 params (repeat_period, paid_message_star_count)
+    run(
+        tp.send(
+            bot,
+            "-100777",
+            tp.text("Scheduled"),
+            schedule_date=timedelta(minutes=5),
+            repeat_period=86400,
+            paid_message_star_count=10,
+            unsupported_future_arg="ignored",
+        )
+    )
+    kind, cid, txt, kw = bot.calls[-1]
+    assert (kind, cid, txt) == ("strict_plain", -100777, "Scheduled")
+    assert kw["repeat_period"] == 86400
+    assert kw["paid_message_star_count"] == 10
+    assert "unsupported_future_arg" not in kw
+
+    # reply() and answer() coerce rich button markups -> InlineKeyboardMarkup and preserve business/thread context
+    bot_msg = InboundMessage(bot, -100333, 10)
+    res_r = run(tp.reply(bot_msg, tp.text("Hi"), reply_markup=tp.buttons(tp.link_btn("Tap", "t")), protect_content=True, extra_ignored=1))
+    assert res_r == "replied_rich"
+    assert isinstance(bot_msg.recorded[-1][2], types.InlineKeyboardMarkup)
+    assert bot_msg.recorded[-1][2].inline_keyboard[0][0].style == tp.Style.DEFAULT
+
+    res_a = run(tp.answer(bot_msg, tp.text("Ans"), reply_markup=[tp.user_profile_btn("User", 99)], effect_id=555))
+    assert res_a == "answered_rich"
+    assert bot_msg.recorded[-1][2].inline_keyboard[0][0].user_id == 99
+
+    user_msg = InboundMessage(user, -100333, 11)
+    assert run(tp.answer(user_msg, tp.text("Fallback")))
+    _, ucid, utxt, _ = user.calls[-1]
+    assert (ucid, utxt) == (-100333, "Fallback")
+
+
+def test_layer_238_full_roundtrip_and_reply_keyboard_serialization():
+    bot = FakeClient(is_bot=True)
+    emoji = tp.custom_emoji("5368324170671202286", "🚀")
+    mega_card = tp.card(
+        "Layer 238 Suite",
+        subtitle="Full roundtrip & serialization test",
+        blocks=[
+            tp.callout("System healthy", title="Health", kind="success"),
+            tp.kv_table({"Layer": "238", "API": "Bot 10.5"}, code_values=True),
+            tp.bento_grid(hero=("Throughput", "99.9%"), tiles=[("Sent", "1k"), ("Errors", "0")]),
+            tp.comparison_table(["Feature", "Classic", "Rich"], [["Bento", "No", "Yes"]]),
+            *tp.accordion([("Section A", "Details inside")], open_first=True),
+            tp.ordered_list("Step 1", "Step 2", style="a"),
+            tp.bullet_list(tp.list_item(tp.para("Task"), has_checkbox=True, is_checked=True)),
+            tp.para(tp.marked("Highlight"), " ", tp.subscript("2"), " ", tp.superscript("3"), " ", tp.spoiler("Secret")),
+            tp.math_block(r"e^{i\pi} + 1 = 0"),
+            tp.map_block(28.6139, 77.2090, zoom=12, width=400, height=250),
+        ],
+        buttons_rows=tp.button_grid(
+            [
+                tp.btn(["Primary ", emoji], "go_1", style=tp.Style.PRIMARY),
+                tp.btn(tp.bold("Success"), "go_2", style=tp.Style.SUCCESS),
+                tp.btn("Danger", "go_3", style=tp.Style.DANGER),
+                tp.link_btn("Borderless", "go_4"),
+            ],
+            pattern=(1, 2),
+            align="center",
+        ),
+        footer_text="Verified on Layer 238",
+    )
+
+    tp.validate(mega_card)
+
+    async def write_all():
+        raw_card = await mega_card.write(client=bot, chat_id=123)
+        kb = tp.to_inline_keyboard(mega_card)
+        assert kb is not None
+        raw_inline = [await b.write(bot) for row in kb.inline_keyboard for b in row]
+        return raw_card, raw_inline
+
+    raw_card, raw_inline = run(write_all())
+    assert len(raw_card.blocks) >= 12
+    assert len(raw_inline) == 4
+    assert raw_inline[0].style.bg_primary is True and raw_inline[0].style.icon == 5368324170671202286
+    assert raw_inline[3].style is None  # LINK safely mapped to DEFAULT
+
+    # Exporters & roundtrip
+    assert "<h2>Layer 238 Suite</h2>" in tp.to_html(mega_card)
+    assert len(tp.to_caption(mega_card).text) <= 1024
+    assert "LAYER 238 SUITE" in tp.preview(mega_card)
+    rebuilt = tp.from_dict(tp.to_dict(mega_card))
+    tp.validate(rebuilt)
+
+    # ReplyKeyboardMarkup serialization on Layer 238 across actions & LINK safeguard
+    rk = tp.reply_keyboard(
+        [
+            tp.reply_btn("📍 Location", request_location=True, style=tp.Style.PRIMARY, icon_custom_emoji_id="5368324170671202286"),
+            tp.reply_btn("📞 Contact", request_contact=True, style=tp.Style.SUCCESS),
+        ],
+        [
+            tp.reply_btn("📊 Poll", request_poll=types.KeyboardButtonPollType(is_quiz=True), style=tp.Style.DANGER),
+            tp.reply_btn("🌐 WebApp", web_app="https://example.com/app", style=tp.Style.LINK),
+        ],
+    )
+    raw_rk = [cell.write() for row in rk.keyboard for cell in row]
+    assert raw_rk[0].style.bg_primary is True and raw_rk[0].style.icon == 5368324170671202286
+    assert raw_rk[1].style.bg_success is True
+    assert raw_rk[2].style.bg_danger is True
+    assert raw_rk[3].style is None  # LINK -> DEFAULT
