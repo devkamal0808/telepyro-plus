@@ -1,0 +1,20 @@
+# Environments & secrets
+.venv/
+.env
+.env.*
+!.env.example
+
+# Telegram / Pyrogram session files & local DBs
+*.session
+*.session-journal
+*.db
+*.sqlite*
+unknown_errors.txt
+
+# Python caches & build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/

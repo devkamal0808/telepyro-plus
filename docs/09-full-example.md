@@ -6,7 +6,7 @@ buttons, both button-tap handling patterns, editing in place, and a plain
 
 ```python
 from pyrogram import Client, filters
-import richpyro as rp
+import telepyro_plus as tp
 
 app = Client(
     "mybot",
@@ -19,20 +19,20 @@ app = Client(
 # ── /start — a structured card with two rows of buttons ──────────────
 @app.on_message(filters.command("start"))
 async def start(client, message):
-    card = rp.message(
-        rp.para("Hello ", rp.bold(message.from_user.first_name), "!"),
-        rp.divider(),
-        rp.para("Choose a plan:"),
-        rp.buttons(
-            rp.btn("Day — ₹20", "plan_day"),
-            rp.btn("Week — ₹100", "plan_week"),
+    card = tp.message(
+        tp.para("Hello ", tp.bold(message.from_user.first_name), "!"),
+        tp.divider(),
+        tp.para("Choose a plan:"),
+        tp.buttons(
+            tp.btn("Day — ₹20", "plan_day"),
+            tp.btn("Week — ₹100", "plan_week"),
         ),
-        rp.buttons(
-            rp.url_btn("Terms", "https://example.com/terms"),
+        tp.buttons(
+            tp.url_btn("Terms", "https://example.com/terms"),
         ),
-        rp.footer(rp.italic("Powered by richpyro")),
+        tp.footer(tp.italic("Powered by TelePyro+")),
     )
-    await rp.reply(message, card)
+    await tp.reply(message, card)
 
 
 # ── button taps for "plan_*" — edit the same card into a confirmation ─
@@ -43,13 +43,13 @@ async def on_plan_chosen(client, callback_query):
     # Always answer first — stops the button's loading spinner.
     await callback_query.answer(f"{plan.title()} plan selected")
 
-    confirm_card = rp.message(
-        rp.para("✓ ", rp.bold(f"{plan.title()} plan"), " selected."),
-        rp.divider(),
-        rp.para("Tap below to pay."),
-        rp.buttons(rp.btn("Pay now", f"pay_{plan}")),
+    confirm_card = tp.message(
+        tp.para("✓ ", tp.bold(f"{plan.title()} plan"), " selected."),
+        tp.divider(),
+        tp.para("Tap below to pay."),
+        tp.buttons(tp.btn("Pay now", f"pay_{plan}")),
     )
-    await rp.edit(
+    await tp.edit(
         client,
         callback_query.message.chat.id,
         callback_query.message.id,
@@ -65,18 +65,18 @@ async def on_pay(client, callback_query):
 
     # ... call your real payment provider here ...
 
-    await rp.edit(
+    await tp.edit(
         client,
         callback_query.message.chat.id,
         callback_query.message.id,
-        rp.text(f"✓ Payment received for the {plan} plan. Thanks!"),
+        tp.text(f"✓ Payment received for the {plan} plan. Thanks!"),
     )
 
 
 # ── a plain one-off status message, no card needed ────────────────────
 @app.on_message(filters.command("ping"))
 async def ping(client, message):
-    await rp.reply(message, rp.text("pong"))
+    await tp.reply(message, tp.text("pong"))
 
 
 app.run()
@@ -84,18 +84,18 @@ app.run()
 
 ## What to notice
 
-- `start()` never touches `chat_id` directly — `rp.reply(message, card)`
+- `start()` never touches `chat_id` directly — `tp.reply(message, card)`
   works it out from the incoming `Message`.
 - `on_plan_chosen()` and `on_pay()` both get `client` as their first
-  handler argument (standard kurigram) and reuse it for `rp.edit()` — you
+  handler argument (standard kurigram) and reuse it for `tp.edit()` — you
   never construct a second `Client` or look one up.
 - Both callback handlers call `.answer()` **before** doing any slow work
   (or immediately, with a message) — never after, and never skipped.
 - `callback_query.message.chat.id` / `callback_query.message.id` are
-  always the right pair to hand `rp.edit()` when you want to update the
+  always the right pair to hand `tp.edit()` when you want to update the
   exact message the button lives on.
 - This bot only ever runs as a bot account, so the plain-text fallback
   described in [08-plain-text-fallback.md](08-plain-text-fallback.md) never
-  triggers here — but every `rp.send`/`rp.edit`/`rp.reply` call above would
+  triggers here — but every `tp.send`/`tp.edit`/`tp.reply` call above would
   behave correctly unmodified even if `app` were a user-account `Client`
   instead of a bot.

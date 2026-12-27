@@ -1,58 +1,58 @@
 # Text formatting
 
 Every function here builds a `RichText` node. You use these **inside**
-blocks — most commonly inside `rp.para(...)` — never on their own.
+blocks — most commonly inside `tp.para(...)` — never on their own.
 
 ## The `RichTextArg` rule
 
 Anywhere a function below takes "text", you can pass:
 
 1. **A plain string** — `"hello"`
-2. **A list mixing strings and other formatting calls** — `["Hello ", rp.bold("World"), "!"]`
-3. **A single nested formatting call** — `rp.bold(rp.italic("both"))`
+2. **A list mixing strings and other formatting calls** — `["Hello ", tp.bold("World"), "!"]`
+3. **A single nested formatting call** — `tp.bold(tp.italic("both"))`
 
-`rp.para()` itself follows this same rule and additionally accepts each
+`tp.para()` itself follows this same rule and additionally accepts each
 part as a separate positional argument instead of one list, which is the
 form you'll use most:
 
 ```python
-rp.para("Hello ", rp.bold("World"), "! ", rp.italic("Nice to meet you."))
+tp.para("Hello ", tp.bold("World"), "! ", tp.italic("Nice to meet you."))
 ```
 
 is equivalent to:
 
 ```python
-rp.para(["Hello ", rp.bold("World"), "! ", rp.italic("Nice to meet you.")])
+tp.para(["Hello ", tp.bold("World"), "! ", tp.italic("Nice to meet you.")])
 ```
 
-Nesting works everywhere: `rp.bold(rp.link("click", "https://x.com"))` gives
+Nesting works everywhere: `tp.bold(tp.link("click", "https://x.com"))` gives
 you bold, clickable text.
 
 ## Basic styles
 
 | Function | Renders as |
 |---|---|
-| `rp.bold(text)` | **bold** |
-| `rp.italic(text)` | *italic* |
-| `rp.underline(text)` | underline |
-| `rp.strike(text)` | ~~strikethrough~~ |
-| `rp.spoiler(text)` | blurred "tap to reveal" spoiler |
-| `rp.code(text)` | `inline monospace` |
-| `rp.subscript(text)` | subscript |
-| `rp.superscript(text)` | superscript |
-| `rp.marked(text)` | highlighter-style marked text |
+| `tp.bold(text)` | **bold** |
+| `tp.italic(text)` | *italic* |
+| `tp.underline(text)` | underline |
+| `tp.strike(text)` | ~~strikethrough~~ |
+| `tp.spoiler(text)` | blurred "tap to reveal" spoiler |
+| `tp.code(text)` | `inline monospace` |
+| `tp.subscript(text)` | subscript |
+| `tp.superscript(text)` | superscript |
+| `tp.marked(text)` | highlighter-style marked text |
 
 ```python
-rp.para(rp.bold("Total: "), rp.code("₹499"), " ", rp.strike("₹999"))
+tp.para(tp.bold("Total: "), tp.code("₹499"), " ", tp.strike("₹999"))
 ```
 
 ## Links and mentions
 
 ```python
-rp.link("Docs", "https://docs.pyrogram.org")                 # clickable hyperlink
-rp.mention("the admin", "channel_username")                  # by @username
-rp.user_mention("Ramu", some_user_object)                    # by User object — works even without a username
-rp.custom_emoji(custom_emoji_id="5xxxxxxxxx", alternative_text="🔥")  # premium custom emoji
+tp.link("Docs", "https://docs.pyrogram.org")                 # clickable hyperlink
+tp.mention("the admin", "channel_username")                  # by @username
+tp.user_mention("Ramu", some_user_object)                    # by User object — works even without a username
+tp.custom_emoji(custom_emoji_id="5xxxxxxxxx", alternative_text="🔥")  # premium custom emoji
 ```
 
 `user_mention` needs an actual `types.User` object (e.g.
@@ -66,20 +66,26 @@ and may offer extra behavior (copy-to-clipboard, click-to-call, etc.)
 depending on the client:
 
 ```python
-rp.hashtag("#deals", "deals")
-rp.bot_command("/start", "start")
-rp.phone_number("+91 90000 00000", "+919000000000")
-rp.email("support@example.com", "support@example.com")
-rp.cashtag("$AAPL", "AAPL")
-rp.bank_card("**** 4242", "4242424242424242")
+tp.hashtag("#deals", "deals")
+tp.bot_command("/start", "start")
+tp.phone_number("+91 90000 00000", "+919000000000")
+tp.email("support@example.com", "support@example.com")
+tp.cashtag("$AAPL", "AAPL")
+tp.bank_card("**** 4242", "4242424242424242")
+tp.ton_address("EQD...", "EQD...")
 ```
 
 ## Dates
 
+`date_time()` accepts either a `datetime` or a `timedelta` (offset from now).
+`fmt` uses Telegram Bot API format flags (`"r"` for relative, or combinations
+of `"w"` weekday, `"d"`/`"D"` short/long date, `"t"`/`"T"` short/long time):
+
 ```python
-from datetime import datetime
-rp.date_time("tomorrow at 5pm", datetime(2026, 9, 19, 17, 0))
-rp.date_time("tomorrow at 5pm", datetime(2026, 9, 19, 17, 0), fmt="%d %b %Y, %I:%M %p")
+from datetime import datetime, timedelta
+tp.date_time("tomorrow at 5pm", datetime(2026, 9, 19, 17, 0))
+tp.date_time("launch time", datetime(2026, 9, 19, 17, 0), fmt="wDt")
+tp.date_time("in 2 hours", timedelta(hours=2), fmt="r")
 ```
 
 ## Math
@@ -87,24 +93,24 @@ rp.date_time("tomorrow at 5pm", datetime(2026, 9, 19, 17, 0), fmt="%d %b %Y, %I:
 Inline, in the middle of a sentence:
 
 ```python
-rp.para("The formula is ", rp.math_inline(r"x^2 + y^2 = z^2"), ".")
+tp.para("The formula is ", tp.math_inline(r"x^2 + y^2 = z^2"), ".")
 ```
 
 For a standalone, centered expression as its own block, use
-`rp.math_block(...)` instead — see [05-blocks.md](05-blocks.md).
+`tp.math_block(...)` instead — see [05-blocks.md](05-blocks.md).
 
 ## Anchors and footnotes (jump links within one message)
 
 ```python
-rp.para(rp.anchor_target("Section 1", name="s1"), " — intro text here.")
+tp.para(tp.anchor_target("Section 1", name="s1"), " — intro text here.")
 ...
-rp.para("See ", rp.anchor_link("Section 1", anchor_name="s1"), " above.")
+tp.para("See ", tp.anchor_link("Section 1", anchor_name="s1"), " above.")
 ```
 
 ```python
-rp.para("Rates vary by region", rp.footnote_ref("¹", name="note1"), ".")
+tp.para("Rates vary by region", tp.footnote_ref("¹", name="note1"), ".")
 ...
-rp.para(rp.footnote_link("¹", reference_name="note1"), " Prices shown in INR.")
+tp.para(tp.footnote_link("¹", reference_name="note1"), " Prices shown in INR.")
 ```
 
 ## An inline button, mid-sentence
@@ -114,5 +120,21 @@ Most buttons belong in their own row (see
 also drop one directly into running text:
 
 ```python
-rp.para("Need help? ", rp.inline_button(rp.btn("Contact support", "help")))
+tp.para("Need help? ", tp.inline_button(tp.btn("Contact support", "help")))
+```
+
+## Smart typography & formatting helpers
+
+Built-in higher-level formatting helpers compose native `RichText` and block primitives:
+
+```python
+tp.para(*tp.badge("LIVE", "live"), " ", *tp.price(199, 499))
+tp.para(*tp.kbd("Ctrl", "Shift", "P"), " | ", *tp.secret("sk-123", label="Key"))
+tp.para(*tp.rating(4.5), " | ", tp.mention_id("User", 123456789))
+tp.para(*tp.countdown(timedelta(hours=2), prefix="Expires "))
+tp.breadcrumbs("Home", "Settings", tp.small_caps("Security"))
+tp.meter("CPU", 68)
+tp.timeline([("done", "Built", "v1.1"), ("active", "Testing", "Live")])
+tp.tree({"src": ["__init__.py", "formatting.py"]}, root="telepyro_plus/")
+tp.diff_block("old = 1", "old = 2")
 ```

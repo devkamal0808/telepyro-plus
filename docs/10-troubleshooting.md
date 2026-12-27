@@ -18,12 +18,12 @@ ids get stringified constantly for other purposes (dict keys, database
 columns, `str(message.chat.id)` for logging) and then get reused as-is for
 an actual API call.
 
-**Fix, if you're calling richpyro directly:** you don't need to do
+**Fix, if you're calling TelePyro+ directly:** you don't need to do
 anything — `send()`/`edit()`/`reply()` already auto-convert a numeric
 `chat_id` string to `int` before it reaches kurigram. If you're still
 seeing this error, check whether you're calling a *raw* kurigram method
 (`client.send_message(...)`, `client.copy_message(...)`, etc.) somewhere
-with a stringified chat id instead of going through richpyro — that call
+with a stringified chat id instead of going through TelePyro+ — that call
 site is unprotected.
 
 ```python
@@ -31,15 +31,15 @@ site is unprotected.
 await client.send_message(str(chat.id), "hi")
 
 # safe:
-await rp.quick(client, chat.id, "hi")            # int, or richpyro fixes a string too
-await rp.quick(client, str(chat.id), "hi")        # also safe — richpyro auto-int-ifies it
+await tp.quick(client, chat.id, "hi")            # int, or TelePyro+ fixes a string too
+await tp.quick(client, str(chat.id), "hi")        # also safe — TelePyro+ auto-int-ifies it
 ```
 
 **Also watch for this same bug in `copy_message`.** `Client.copy_message()`
 internally re-fetches the source message via `get_messages(chat_id=from_chat_id, ...)`
 and separately resolves the *destination* `chat_id` — both ends are
 vulnerable to the same string-vs-int issue independently. Pass real `int`
-chat ids (or route through richpyro) on both sides.
+chat ids (or route through TelePyro+) on both sides.
 
 ## `[400 PHONE_NOT_OCCUPIED] - No user is associated to the specified phone number`
 
@@ -50,7 +50,7 @@ chat ids (or route through richpyro) on both sides.
 the digits kurigram extracted from your chat id string aren't actually
 anyone's registered phone number.
 
-**Fix:** identical to above — pass an `int` chat id, or let richpyro's
+**Fix:** identical to above — pass an `int` chat id, or let TelePyro+'s
 `send()`/`edit()`/`reply()` auto-convert a string one.
 
 ## My rich card sent fine but the recipient says they saw nothing / saw plain text
@@ -58,7 +58,7 @@ anyone's registered phone number.
 **Cause:** the client you sent with is a **user account**, not a bot.
 Telegram only renders Rich Messages for bots — see
 [08-plain-text-fallback.md](08-plain-text-fallback.md). This isn't a bug,
-it's richpyro's automatic degrade doing its job (a plain-text message
+it's TelePyro+'s automatic degrade doing its job (a plain-text message
 should have arrived instead) — if literally *nothing* arrived, check for
 an exception being swallowed somewhere in your own error handling, since
 `send()`'s fallback path always sends *something*.
@@ -77,8 +77,8 @@ Checklist, in order:
    A button with `callback_data` set does nothing on its own — you need a
    handler. See [04-buttons-and-callbacks.md](04-buttons-and-callbacks.md).
 2. **Does your `filters.regex(...)` actually match the `callback_data` you
-   set in `rp.btn(...)`?** A common typo is a mismatched prefix between
-   `rp.btn("X", "confirm_yes")` and `filters.regex("^confirm_no")`.
+   set in `tp.btn(...)`?** A common typo is a mismatched prefix between
+   `tp.btn("X", "confirm_yes")` and `filters.regex("^confirm_no")`.
 3. **Is `callback_data` under 64 bytes?** Telegram silently rejects
    buttons whose `callback_data` is too long at send time in some clients,
    or truncates unpredictably — keep it short and look up longer state
@@ -88,22 +88,58 @@ Checklist, in order:
    exception before reaching your logic (which would also leave the
    button's loading spinner stuck).
 
-## `AssertionError` from `rp.buttons(...)`
+## `AssertionError` from `tp.buttons(...)`
 
 ```
 AssertionError: a button row holds 1-8 buttons
 ```
 
-**Cause:** you called `rp.buttons()` with zero buttons, or more than 8.
+**Cause:** you called `tp.buttons()` with zero buttons, or more than 8.
 Telegram itself limits a single button row; split extra buttons across
-multiple `rp.buttons(...)` rows inside the same `rp.message(...)` instead.
+multiple `tp.buttons(...)` rows inside the same `tp.message(...)` instead.
 
 ## `ValueError: You must provide either blocks, markdown or html in the rich message`
 
-**Cause:** you constructed `rp.message()`/`rp.blocks_message()` with no
-blocks at all, or built `rp.html_message()`/`rp.markdown_message()` with an
+**Cause:** you constructed `tp.message()`/`tp.blocks_message()` with no
+blocks at all, or built `tp.html_message()`/`tp.markdown_message()` with an
 empty string. A rich message needs at least one form of content.
+
+## `[400 RICH_MESSAGE_BLOCK_UNSUPPORTED]`
+
+**Cause:** you sent a draft-only block — specifically `tp.thinking(...)`
+(`InputRichBlockThinking`) — inside `tp.send()` or `tp.edit()`. Telegram
+only permits `InputRichBlockThinking` in streamed drafts (`send_rich_message_draft`),
+not permanent sent/edited messages.
+
+**Fix:** use `tp.stream(client, chat_id, keep_thinking="details")` (or
+`keep_thinking=False`) so `thinking(...)` streams live during generation
+and is omitted or converted into a collapsible `<details>` block on finalize.
+Run `tp.validate(msg)` before sending to catch this locally.
+
+## `[400 RICH_MESSAGE_RICH_TEXT_INVALID]`
+
+**Cause:** Telegram's server rejected an inline `RichText` node — for example,
+an invalid/truncated TON address inside `tp.ton_address(...)` (must be a valid
+48-character TON address) or unsupported anchor/reference combinations.
+
+## `Style.PRIMARY` looks solid blue, or `Style.LINK` matches `Style.DEFAULT`
+
+**Cause:** Telegram's client app controls button colors and opacity — bots
+only send 1-bit flags (`bg_primary`, `bg_success`, `bg_danger`, `link`).
+`Style.PRIMARY` is styled as a solid CTA blue pill, while `Style.SUCCESS` and
+`Style.DANGER` are soft pastel pills. On Telegram Android Rich Message button
+rows, `Style.LINK` renders identically to `Style.DEFAULT`.
+
+**Fix:** use `Style.DEFAULT` (with a blue emoji/custom emoji like `🔹`)
+for calm non-CTA buttons alongside green and red toggles.
+
+## `[400 EffectChatInvalid]` during broadcast
+
+**Cause:** Telegram message effects (`effect_id=...`) are only supported in
+private chats (`chat_id > 0`), not groups or channels. `tp.broadcast(...)`
+automatically catches `EffectChatInvalid` and retries that target without
+`effect_id`.
 
 ## Still stuck?
 
-Open an issue: https://github.com/devgaganin/richpyro/issues
+Open an issue: https://github.com/devkamal0808/telepyro-plus/issues

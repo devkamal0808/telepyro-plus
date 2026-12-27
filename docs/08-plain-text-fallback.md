@@ -13,24 +13,29 @@ theoretical edge case — it's the reason `send()`/`edit()`/`reply()` check
 
 ## What "falling back" actually sends
 
-When `client` is a user account, richpyro sends an ordinary
+When `client` is a user account, TelePyro+ sends an ordinary
 `client.send_message(chat_id, text, ...)` instead of
-`client.send_rich_message(...)`. The `text` comes from one of two places:
+`client.send_rich_message(...)`:
 
 1. **Your own `fallback_text=` argument**, if you passed one — always
    preferred when present.
-2. **`flatten_message(msg)`**, richpyro's automatic best-effort renderer,
-   otherwise.
+2. **Entity-native compilation (`flatten_to_entities(msg)`)**, which
+   converts blocks into `(text, entities, reply_markup)` with exact
+   UTF-16 `MessageEntity` offsets (independent of `Client.parse_mode`),
+   automatically extracts `tp.buttons(...)` into a classic
+   `InlineKeyboardMarkup`, and truncates safely at 4096 characters.
 
-## `flatten_message()` — what it produces
+## `flatten_message()` & `flatten_to_entities()`
 
 ```python
-card = rp.message(
-    rp.para("Hello ", rp.bold("World")),
-    rp.divider(),
-    rp.para(rp.code("x = 1")),
+card = tp.message(
+    tp.para("Hello ", tp.bold("World")),
+    tp.divider(),
+    tp.para(tp.code("x = 1")),
+    tp.buttons(tp.btn("OK", "ok")),
 )
-rp.flatten_message(card)
+tp.flatten_message(card)          # human-readable markdown preview
+tp.flatten_to_entities(card)      # FallbackResult(text, entities, reply_markup)
 ```
 
 ```
@@ -69,7 +74,7 @@ The auto-flatten is a safety net, not a design tool. Write your own
   [07-sending-editing-replying.md](07-sending-editing-replying.md)).
 
 ```python
-await rp.send(
+await tp.send(
     client, chat_id, card,
     fallback_text="New order — check the bot for details.",
 )
@@ -82,7 +87,7 @@ If you already know for certain which kind of client you're calling with
 `is_bot=True`/`is_bot=False` to skip the `client.me` lookup:
 
 ```python
-await rp.send(client, chat_id, card, is_bot=True)
+await tp.send(client, chat_id, card, is_bot=True)
 ```
 
 This is a minor performance optimization only — `is_bot_client()` reads a

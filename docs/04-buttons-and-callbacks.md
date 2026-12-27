@@ -7,13 +7,13 @@ Buttons attached to a Rich Message work exactly like buttons attached to
 any other Telegram message — a tap always produces the same
 `CallbackQuery` update, handled the same way, regardless of whether the
 message under the button was sent as plain text, classic
-`InlineKeyboardMarkup`, or a Rich Message block. richpyro doesn't invent a
+`InlineKeyboardMarkup`, or a Rich Message block. TelePyro+ doesn't invent a
 new callback mechanism; it just builds the button objects for you.
 
 ## Step 1 — build the button, choose its `callback_data`
 
 ```python
-rp.btn("Confirm", "confirm_yes")
+tp.btn("Confirm", "confirm_yes")
 ```
 
 - First argument: the label shown on the button (any `RichTextArg` — see
@@ -26,36 +26,83 @@ rp.btn("Confirm", "confirm_yes")
   command, JSON if it fits in 64 bytes, etc.
 
 ```python
-rp.btn("Delete item #42", f"del_{item_id}")
-rp.btn("Page 2", f"page_{chat_id}_2")
+tp.btn("Delete item #42", f"del_{item_id}")
+tp.btn("Page 2", f"page_{chat_id}_2")
 ```
 
-If you need more than 64 bytes of state, don't try to cram it into
-`callback_data` — store the state server-side (a dict, a database row)
-keyed by a short id, and put only that id in `callback_data`.
+## Button styles (`tp.Style`)
+
+Telegram supports five built-in `Style` values (`enums.ButtonStyle`) — note that Telegram's client apps control the exact colors and opacity (custom hex/RGB colors cannot be sent by bots):
+
+| Style | Visual appearance in Telegram | Notes |
+|---|---|---|
+| `Style.DEFAULT` | Soft light-neutral pill | Best for toggles, navigation, and secondary buttons |
+| `Style.PRIMARY` | Solid bright/dark blue fill + white text | Designed for a single main Call-To-Action (CTA) button |
+| `Style.SUCCESS` | Soft pastel green pill + green text | Positive/enabled status |
+| `Style.DANGER` | Soft pastel red pill + red text | Destructive/locked/off status |
+| `Style.LINK` | Borderless link text on supporting clients; renders identically to `Style.DEFAULT` on current Telegram Android Rich Message rows | **Callback buttons only** (`tp.link_btn(...)` or `tp.btn(..., style=tp.Style.LINK)`) |
+
+`tp.url_btn()` defaults to `Style.DEFAULT` because Telegram restricts `Style.LINK` to callback buttons.
+
+If you need `callback_data` larger than 64 bytes, use `tp.CallbackStore`:
+
+```python
+store = tp.CallbackStore(db_path="callbacks.db")  # optional SQLite persistence
+router = tp.Router(store=store)
+
+@router.action("delete", owner_only=True, cooldown=1.0, auto_answer=True)
+async def on_delete(ctx: tp.CallbackContext):
+    await tp.edit(ctx.query, tp.text(f"Deleted item #{ctx.data['id']}"))
+
+router.attach(app)
+button = router.btn("Delete #42", "delete", {"id": 42}, owner_id=user.id)
+```
 
 ## Step 2 — lay the button(s) out in a row
 
 ```python
-rp.buttons(rp.btn("Yes", "confirm_yes"), rp.btn("No", "confirm_no"))
+tp.buttons(tp.btn("Yes", "confirm_yes"), tp.btn("No", "confirm_no"))
 ```
 
-`rp.buttons(*btns, align=None)` is **one row**, holding 1–8 buttons. For a
-multi-row keyboard, call it multiple times inside `rp.message(...)`:
+`tp.buttons(*btns, align=None)` is **one row**, holding 1–8 buttons (raises `ValueError` outside 1–8). For a
+multi-row keyboard, call `tp.buttons(...)` multiple times or split automatically with `tp.button_grid(btns, cols=2)`:
 
 ```python
-card = rp.message(
-    rp.para("Choose a plan:"),
-    rp.buttons(rp.btn("Day ₹20", "pay_day"), rp.btn("Week ₹100", "pay_week")),
-    rp.buttons(rp.btn("Month ₹300", "pay_month")),   # second row
+card = tp.message(
+    tp.para("Choose a plan:"),
+    tp.buttons(tp.btn("Day ₹20", "pay_day"), tp.btn("Week ₹100", "pay_week")),
+    tp.buttons(tp.btn("Month ₹300", "pay_month")),   # second row
 )
+
+# Or auto-chunk any list of buttons across rows (up to 8 cols per row):
+grid_card = tp.message(
+    tp.para("All options:"),
+    *tp.button_grid([tp.btn(f"#{i}", f"opt_{i}") for i in range(1, 7)], cols=3),
+)
+```
+
+Button labels automatically strip unsupported rich formatting (`bold`, `italic`, `code`, etc.) while keeping plain text, `tp.custom_emoji()`, and `tp.date_time()`.
+
+## Classic Inline & Reply Keyboards (`user_id`, `pay`, media messages)
+
+Telegram's `RichMessageButton` protocol does not include `user_id` profile links, `pay=True`, `callback_game`, `requires_password`, or ReplyKeyboard requests — and `send_photo` / `send_document` / `send_video` / `copy_message` only take `InlineKeyboardMarkup`. Use `tp.inline_btn`, `tp.inline_markup`, `tp.to_inline_keyboard`, or `tp.reply_btn` / `tp.reply_keyboard` when you need those (all colored styles work and `Style.LINK` auto-degrades safely to `Style.DEFAULT`):
+
+```python
+kb = tp.inline_markup(
+    [tp.user_profile_btn("👤 Open Profile", target_uid, style=tp.Style.PRIMARY)],
+    [tp.pay_btn("⭐ Pay 50 Stars"), tp.inline_btn("🔒 Confirm", "del", requires_password=True, style=tp.Style.DANGER)],
+)
+await tp.send_photo(client, chat_id, "banner.jpg", tp.text("Checkout ready!"), reply_markup=kb)
+
+# Or convert an existing Rich Message (or edit only its buttons):
+await tp.edit_markup(callback_query, tp.buttons(tp.btn("Done", "ok", style=tp.Style.SUCCESS)))
 ```
 
 ## Step 3 — send it
 
 ```python
-await rp.reply(message, card)
-# or: await rp.send(client, chat_id, card)
+await tp.reply(message, card)
+# or: await tp.send(client, chat_id, card)
 ```
 
 The button is now live on the sent message. Nothing else to do on the
@@ -73,16 +120,16 @@ async def on_confirm(client, callback_query):
     ...
 ```
 
-This is plain kurigram, not richpyro — richpyro builds the button, kurigram
+This is plain kurigram, not TelePyro+ — TelePyro+ builds the button, kurigram
 delivers the tap. Your handler receives:
 
 - `client` — the same `Client` instance the bot is running as. This is the
-  `client` argument you pass into `rp.send()`/`rp.edit()` for anything you
+  `client` argument you pass into `tp.send()`/`tp.edit()` for anything you
   do in response to the tap.
 - `callback_query` — a `CallbackQuery` object with:
   - `.data` — your `callback_data` string, back again.
   - `.message` — the `Message` the button was attached to (its `.chat.id`
-    and `.id` are exactly what you need for `rp.edit()`).
+    and `.id` are exactly what you need for `tp.edit()`).
   - `.from_user` — who tapped it.
   - `.answer(text=None, show_alert=False)` — see next section.
 
@@ -122,38 +169,40 @@ The overwhelmingly common pattern is editing the same message the button
 was attached to, using the chat/message id off `callback_query.message`:
 
 ```python
-await rp.edit(
+await tp.edit(callback_query, tp.text(f"You picked: {data}"))
+# or explicitly:
+await tp.edit(
     client,
     callback_query.message.chat.id,
     callback_query.message.id,
-    rp.text(f"You picked: {data}"),
+    tp.text(f"You picked: {data}"),
 )
 ```
 
-This works identically to any other `rp.edit()` call — same client/bot
+This works identically to any other `tp.edit()` call — same client/bot
 detection, same numeric-chat-id safety — see
 [07-sending-editing-replying.md](07-sending-editing-replying.md).
 
 You are not limited to editing — from a callback handler you can just as
-well `rp.send()` a brand new message, delete the old one
+well `tp.send()` a brand new message, delete the old one
 (`await callback_query.message.delete()`), or both.
 
 ## Buttons that DON'T need a callback handler at all
 
-Not every button in `rp.buttons(...)` goes through `on_callback_query`.
+Not every button in `tp.buttons(...)` goes through `on_callback_query`.
 Three kinds are handled entirely client-side by Telegram and never reach
 your bot:
 
 ```python
-rp.url_btn("Visit site", "https://example.com")        # just opens the URL
-rp.copy_btn("Copy code", "PROMO2026")                    # copies text to clipboard
-rp.switch_inline_btn("Search", "query text")             # opens inline mode elsewhere
+tp.url_btn("Visit site", "https://example.com")        # just opens the URL
+tp.copy_btn("Copy code", "PROMO2026")                    # copies text to clipboard
+tp.switch_inline_btn("Search", "query text")             # opens inline mode elsewhere
 ```
 
 `webapp_btn(...)` is a middle case: tapping it opens your Mini App in an
 overlay; if that app calls Telegram's `sendData()`, your bot receives it as
 a **message update** (`message.web_app_data`), not a callback query — that
-part is standard kurigram, outside richpyro's scope.
+part is standard kurigram, outside TelePyro+'s scope.
 
 `login_btn(...)` triggers Telegram's Login Widget flow (no callback query
 either — the result reaches you via the URL Telegram redirects to, per
