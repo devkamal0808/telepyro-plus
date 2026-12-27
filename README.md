@@ -5,7 +5,8 @@
 **Modern, ergonomic Telegram Bot API 10.1+ Rich Messages, colored Keyboards, streaming drafts, stateful routing, and broadcast engine for Kurigram / Pyrogram.**
 
 [![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/devkamal0808/telepyro-plus)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
+[![Tests](https://github.com/devkamal0808/telepyro-plus/actions/workflows/tests.yml/badge.svg)](https://github.com/devkamal0808/telepyro-plus/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Kurigram](https://img.shields.io/badge/Kurigram-2.2.26%2B-2CA5E0.svg)](https://github.com/kurimuzon/kurigram)
 [![Bot API](https://img.shields.io/badge/Telegram%20Bot%20API-10.1%2B-26A5E4.svg)](https://core.telegram.org/bots/api)
 [![Exports](https://img.shields.io/badge/public%20exports-172-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-172-exports)
@@ -54,7 +55,7 @@ pip install -e ".[dev]"
 ```
 
 **Requirements:**
-- Python `3.9+`
+- Python `3.10+`
 - [Kurigram](https://github.com/kurimuzon/kurigram) `2.2.26+` *(the actively maintained Pyrogram fork with Rich Messages and `KeyboardButtonStyle` support)*
 
 ---
