@@ -565,6 +565,6 @@ Verified from [src/telepyro_plus/__init__.py](src/telepyro_plus/__init__.py):
 ---
 
 ### Related Documentation in Repository
-- [TELEPYRO_PLUS_COMPLETE_DOCUMENTATION.md](TELEPYRO_PLUS_COMPLETE_DOCUMENTATION.md) — Concise status summary + resolution matrix
+- [README.md](README.md) — Project overview, quick start, and architecture
 - [docs/README.md](docs/README.md) — Step-by-step topic guides (`01` through `11`)
-- [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py) — Verified test suite (`33 passed`)
+- [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py) — Verified unit test suite (`33 passed`)
