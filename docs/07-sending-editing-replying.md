@@ -1,9 +1,9 @@
 # Sending, editing, replying — the full reference
 
-This page explains every argument of `send()`, `edit()`, `reply()`,
-`quick()` and `quick_edit()` — what `client` needs to be, what `chat_id`
-can be, and exactly what happens differently for a bot account vs. a user
-account.
+This page explains `send()`, `edit()`, `safe_edit()`, `edit_markup()`, `reply()`,
+`answer()`, `send_photo()`, `send_document()`, `send_video()`, `copy_message()`,
+`quick()`, and `quick_edit()` — what `client` needs to be, what `chat_id`
+can be, and exactly what happens for a bot vs. a user account.
 
 ## `send()`
 
@@ -24,6 +24,8 @@ async def send(
     business_connection_id=None,
     allow_paid_broadcast=None,
     suggested_post_parameters=None,
+    schedule_date=None,
+    split_on_fallback=False,
 )
 ```
 
@@ -58,21 +60,20 @@ to branch on it).
    story — this is a real bug this library exists specifically to prevent.
 2. TelePyro+ checks whether `client` is a bot account (`client.me.is_bot`,
    or your `is_bot=` override).
-3. **If it's a bot:** calls `client.send_rich_message(chat_id, rich_message=msg, ...)` —
+3. **If it's a bot (`schedule_date is None`):** calls `client.send_rich_message(chat_id, rich_message=msg, ...)` —
    your card renders exactly as built, with all its blocks and buttons.
-4. **If it's a user account:** Rich Messages don't render for user
-   accounts at all (Telegram silently drops them) — so TelePyro+ instead
-   calls `client.send_message(chat_id, fallback_text_or_flattened, ...)`,
-   sending an equivalent plain-text message instead. Buttons inside `msg`'s
-   blocks do **not** carry over to this plain-text fallback — if you need
-   buttons to work from a user-account sender too, pass them via
-   `reply_markup=` explicitly (a classic `InlineKeyboardMarkup`), since
-   that parameter is honored on both code paths.
+4. **If `schedule_date` is set or `client` is a user account:** kurigram's
+   `send_rich_message` does not support `schedule_date`, and Telegram drops
+   Rich Messages for user accounts — so TelePyro+ compiles `msg` via
+   `flatten_to_entities(msg)` into UTF-16 `MessageEntity` formatting + classic
+   `InlineKeyboardMarkup` (coercing `Style.LINK -> Style.DEFAULT`) and sends via
+   `client.send_message(...)` (honoring `schedule_date`, `message_thread_id`,
+   and optional `split_on_fallback=True` for `> 4096` character texts).
 
-## `edit()` and `safe_edit()`
+## `edit()`, `safe_edit()`, and `edit_markup()`
 
 ```python
-# Standard 4-arg form:
+# Standard 4-arg form (also supports schedule_date= and reply_markup=tp.buttons(...)):
 await tp.edit(client, chat_id, message_id, msg)
 
 # Shorthand — pass a CallbackQuery or Message directly:
@@ -81,6 +82,22 @@ await tp.edit(sent_message, msg)
 
 # Safe edit — suppresses MessageNotModified and retries short FloodWaits:
 await tp.safe_edit(callback_query, msg)
+
+# Update only inline buttons (converts tp.buttons / button_grid / Style.LINK safely):
+await tp.edit_markup(callback_query, tp.buttons(tp.btn("Done", "done", style=tp.Style.SUCCESS)))
+await tp.edit_markup(callback_query, None)  # removes inline keyboard
+```
+
+## Media & Copy Wrappers (`send_photo`, `send_document`, `send_video`, `copy_message`)
+
+Pass an `InputRichMessage` directly as caption (`<= 1024` chars via `to_caption()`),
+mixing in rich buttons or classic `tp.inline_markup(...)` safely:
+
+```python
+await tp.send_photo(client, chat_id, "banner.jpg", tp.card("Order #42", buttons_rows=[tp.buttons(tp.btn("Track", "trk"))]))
+await tp.send_document(client, chat_id, "report.pdf", tp.text("Monthly report"))
+await tp.send_video(client, chat_id, "clip.mp4", tp.text("Demo clip"), reply_markup=kb)
+await tp.copy_message(client, dest_chat_id, src_chat_id, msg_id)  # safe string/int chat_ids + preserves markup when unset
 ```
 
 ## `reply()` and `answer()`
