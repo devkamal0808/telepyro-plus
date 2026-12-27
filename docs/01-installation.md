@@ -8,7 +8,7 @@ pip install git+https://github.com/devkamal0808/telepyro-plus.git
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.10+
 - [Kurigram](https://pypi.org/project/Kurigram/) 2.2.26+ — the actively
   maintained Pyrogram fork (still `import pyrogram`) that added Rich
   Messages support (Bot API 10.1+). Plain upstream Pyrogram does **not**
