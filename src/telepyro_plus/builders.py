@@ -867,7 +867,8 @@ def to_rich_button(
             style=style,
         )
     if btn_obj.copy_text is not None:
-        return copy_btn(label, btn_obj.copy_text.text, style=style)
+        ctext = btn_obj.copy_text.text if hasattr(btn_obj.copy_text, "text") else str(btn_obj.copy_text)
+        return copy_btn(label, ctext, style=style)
     if btn_obj.disabled is not None:
         return disabled_btn(label, style=style)
 

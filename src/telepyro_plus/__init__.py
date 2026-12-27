@@ -116,6 +116,17 @@ from .builders import (
     voice_media,
     webapp_btn,
 )
+from .compat import (
+    auto_style,
+    from_bot_api_button,
+    from_bot_api_buttons,
+    from_bot_api_dict,
+    from_html,
+    html_to_blocks,
+    infer_button_style,
+    split_inline_keyboard,
+    upgrade_message,
+)
 from .components import (
     TabItem,
     ToggleOption,
@@ -142,6 +153,10 @@ from .delivery import (
     quick,
     quick_edit,
     reply,
+    rich_answer,
+    rich_edit,
+    rich_reply,
+    rich_send,
     safe_edit,
     send,
     send_document,
@@ -223,6 +238,8 @@ __all__ = [
     "sanitize_button_text", "inline_btn", "user_profile_btn", "pay_btn",
     "game_btn", "to_inline_keyboard_button", "to_inline_keyboard",
     "inline_markup", "to_rich_button", "from_inline_keyboard", "to_rich_buttons",
+    "split_inline_keyboard", "infer_button_style", "auto_style",
+    "from_bot_api_button", "from_bot_api_dict", "from_bot_api_buttons",
     "style_keyboard", "attach_markup", "get_attached_markup", "reply_btn", "reply_keyboard",
     "patch_kurigram",
     # media
@@ -236,6 +253,7 @@ __all__ = [
     "pull_quote", "preformatted", "map_block", "math_block", "thinking",
     # message & inline builders
     "message", "blocks_message", "hybrid_message", "html_message", "markdown_message",
+    "html_to_blocks", "from_html", "upgrade_message",
     "text", "text_message", "inline_rich_content", "inline_rich_article",
     # plain-text, entity, caption & HTML fallback rendering
     "TELEGRAM_MAX_TEXT_LENGTH", "TELEGRAM_MAX_CAPTION_LENGTH",
@@ -244,6 +262,7 @@ __all__ = [
     # send / edit / reply / answer / media / stream / ephemeral
     "is_bot_client", "get_effects", "send", "send_temp", "TempMessageHandle",
     "edit", "safe_edit", "edit_markup", "reply", "answer", "quick", "quick_edit",
+    "rich_send", "rich_edit", "rich_reply", "rich_answer",
     "send_photo", "send_document", "send_video", "copy_message",
     "DraftStream", "stream",
     # validation

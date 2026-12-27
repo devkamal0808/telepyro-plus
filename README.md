@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Kurigram](https://img.shields.io/badge/Kurigram-2.2.26%2B-2CA5E0.svg)](https://github.com/kurigram-org/kurigram)
 [![Bot API](https://img.shields.io/badge/Telegram%20Bot%20API-10.1%2B-26A5E4.svg)](https://core.telegram.org/bots/api)
-[![Exports](https://img.shields.io/badge/public%20exports-182-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-182-exports)
+[![Exports](https://img.shields.io/badge/public%20exports-195-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-195-exports)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 [Installation](#installation) • [Why TelePyro+](#why-telepyro) • [Quick Start](#quick-start) • [Key Capabilities](#key-capabilities) • [Architecture](#module-architecture) • [Documentation](#documentation)
@@ -35,6 +35,7 @@ Raw Kurigram Rich Messages and colored keyboards come with subtle production tra
 | **`Style.LINK` crashes `InlineKeyboardButton` / `KeyboardButton`** | `url_btn()` defaults to `Style.DEFAULT`, and `inline_markup()` / `to_inline_keyboard()` / `reply_keyboard()` coerce `Style.LINK` safely. |
 | **Nested `InputRichMessage` inside `message(*blocks)` fails `.write()`** | `message()` unwraps nested block messages, wraps bare `str`/`RichText` in `para()`, flattens `button_grid()`, and raises clear `TypeError`s. |
 | **`send_rich_message` lacks `schedule_date` & media methods** | `send(..., schedule_date=...)` auto-routes with compiled entities + styled markup; `send_photo()`, `send_document()`, `send_video()`, `copy_message()`, and `edit_markup()` support rich cards natively. |
+| **Legacy HTML handlers & raw Bot API `inline_keyboard` dicts** | `rich_send()`, `rich_reply()`, `rich_edit()`, `rich_answer()`, `from_html()`, `from_bot_api_dict()`, `split_inline_keyboard()`, and `auto_style()` upgrade legacy bots into Rich Cards in one line. |
 
 ---
 
@@ -70,7 +71,7 @@ import telepyro_plus as tp
 
 card = tp.card(
     "Server Telemetry",
-    subtitle="Production Cluster • v1.1.0",
+    subtitle="Production Cluster • v1.2.0",
     blocks=[
         tp.callout("All workers and queues are healthy.", title="Status", kind="success"),
         tp.kv_table({"Uptime": "99.98%", "Latency": "32ms", "Workers": "16"}, code_values=True),
@@ -161,6 +162,23 @@ report = await tp.broadcast(client, user_ids, promo, admin_chat_id=admin_id, eff
 await tp.send(client, admin_id, report.to_card())
 ```
 
+### 5. Drop-In Legacy Bot Upgrade (HTML & Raw Bot API Dicts -> Rich Cards)
+
+```python
+# Upgrade existing HTML/Markdown text + classic InlineKeyboardMarkup (or Bot API dict) in 1 line:
+await tp.rich_reply(
+    message,
+    "<b>Admin Panel</b>\n<blockquote>Select an action below</blockquote>",
+    reply_markup=legacy_kb,
+    auto_style=True,       # Infers PRIMARY / SUCCESS / DANGER / DEFAULT automatically
+    single_primary=True,   # Keeps at most 1 blue CTA per keyboard
+    title="Admin Console",
+)
+
+# Convert a raw Bot API {"inline_keyboard": [...]} dict directly into Rich buttons or hybrid markup:
+rich_rows = tp.from_bot_api_buttons(raw_widget_dict, semantic=True, align="center")
+```
+
 ---
 
 ## Key Capabilities
@@ -170,6 +188,7 @@ await tp.send(client, admin_id, report.to_card())
 - **All `26` Rich Block Builders** — Paragraphs, headings (`1–6`), dividers, footers, photo/video/animation/audio/document/voice blocks, `collage`, `slideshow`, bullet/ordered/checklist lists, `table` (`colspan`/`rowspan`/striped/bordered), `details`, `blockquote`, `expandable_quote`, `pull_quote`, `preformatted`, `map_block`, `math_block`, and draft `thinking`.
 - **High-Level Components & `16` Typography Helpers** — `card`, `callout`, `kv_table`, `accordion`, `confirm_card`, `tab_bar`, `toggle_rows`, `bento_grid`, `comparison_table`, `patch_message`, plus `small_caps`, `badge`, `pill`, `price`, `kbd`, `secret`, `countdown`, `timestamp`, `mention_id`, `msg_link`, `breadcrumbs`, `rating`, `meter`, `timeline`, `tree`, `diff_block`.
 - **Stateful UI, Templates & Exporters** — `Paginator`, `ProgressCard`, `PollView`, `from_rich_message`, `preview`, JSON/dict `render_template()` / `from_dict()` / `to_dict()`, Bot API 10.1+ Rich HTML exporter `to_html()`, `to_caption()` (1024-char limit), and TTL self-destructing `send_temp()`.
+- **Drop-In Legacy Compatibility (`compat.py`)** — `rich_send()`, `rich_edit()`, `rich_reply()`, `rich_answer()`, `from_html()`, `html_to_blocks()`, `upgrade_message()`, `split_inline_keyboard()`, `auto_style()`, `infer_button_style()`, `from_bot_api_button()`, `from_bot_api_dict()`, and `from_bot_api_buttons()`.
 
 ---
 
@@ -177,13 +196,14 @@ await tp.send(client, admin_id, report.to_card())
 
 ```text
 src/telepyro_plus/
-├── __init__.py     # 182 curated top-level exports + automatic patch_kurigram()
+├── __init__.py     # 195 curated top-level exports + automatic patch_kurigram()
 ├── builders.py     # Rich text, button sanitizers, grids, keyboards, media, blocks & message guards
+├── compat.py       # HTML -> Rich parser, Bot API dict bridges, split_inline_keyboard & auto_style()
 ├── components.py   # High-level cards, callouts, tabs, toggles, bento grids & patch_message()
 ├── formatting.py   # 16 micro-typography & layout helpers (badges, timelines, trees, diffs)
 ├── ui.py           # CallbackStore (SQLite), Paginator, ProgressCard, PollView & cloning
 ├── router.py       # Decorator CallbackQuery router with owner lock & cooldown throttling
-├── delivery.py     # send/edit/reply/answer, schedule_date, media wrappers, edit_markup & stream()
+├── delivery.py     # send/edit/reply/answer, rich_* wrappers, media wrappers, edit_markup & stream()
 ├── fallback.py     # UTF-16 MessageEntity compiler, 1024-char to_caption(), splitter & to_html()
 ├── broadcast.py    # promo/release/alert/digest presets, pick_effect(), Broadcaster & reports
 ├── validate.py     # Pre-flight validation catching Telegram API & schema errors locally
@@ -194,7 +214,7 @@ src/telepyro_plus/
 
 ## Documentation
 
-- **[Complete Full Reference Manual](TELEPYRO_PLUS_FULL_MANUAL.md)** — Exhaustive API manual covering all `172` exports, signatures, template schemas, protocol rules, and patterns.
+- **[Complete Full Reference Manual](TELEPYRO_PLUS_FULL_MANUAL.md)** — Exhaustive API manual covering all `195` exports, signatures, template schemas, protocol rules, and patterns.
 - **[Topic Guides (`docs/`)](docs/README.md):**
   - [01 — Installation](docs/01-installation.md) &bull; [02 — Quickstart](docs/02-quickstart.md) &bull; [03 — Text Formatting](docs/03-text-formatting.md)
   - [04 — Buttons & Callbacks](docs/04-buttons-and-callbacks.md) &bull; [05 — Blocks](docs/05-blocks.md) &bull; [06 — Message Builders](docs/06-message-builders.md)
@@ -209,7 +229,7 @@ src/telepyro_plus/
 pytest -v
 ```
 
-All `36` unit and Kurigram serialization tests live in [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py).
+All `37` unit and Kurigram serialization tests live in [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py).
 
 ---
 

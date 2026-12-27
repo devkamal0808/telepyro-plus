@@ -1197,3 +1197,201 @@ def stream(
         final_blocks=final_blocks,
         final_send_kwargs=final_send_kwargs,
     )
+
+
+def _upgrade_content(
+    content: "str | types.InputRichMessage",
+    *,
+    parse_mode: enums.ParseMode | None,
+    reply_markup,
+    bot_api_keyboard,
+    auto_style: bool,
+    single_primary: bool,
+    align: str | None,
+    title,
+    subtitle,
+    footer_text,
+    user_id_as_url: bool,
+) -> "types.InputRichMessage":
+    from .compat import upgrade_message
+
+    return upgrade_message(
+        content,
+        parse_mode=parse_mode,
+        reply_markup=reply_markup,
+        bot_api_keyboard=bot_api_keyboard,
+        auto_style_buttons=auto_style,
+        single_primary=single_primary,
+        align=align,
+        title=title,
+        subtitle=subtitle,
+        footer_text=footer_text,
+        user_id_as_url=user_id_as_url,
+    )
+
+
+async def rich_send(
+    client,
+    chat_id: int | str,
+    content: "str | types.InputRichMessage",
+    *,
+    parse_mode: enums.ParseMode | None = None,
+    reply_markup=None,
+    bot_api_keyboard=None,
+    auto_style: bool = False,
+    single_primary: bool = False,
+    align: str | None = None,
+    title=None,
+    subtitle=None,
+    footer_text=None,
+    user_id_as_url: bool = False,
+    **send_kw,
+):
+    """Drop-in replacement for `client.send_message(chat_id, html, reply_markup=...)`.
+
+    Automatically parses HTML -> `InputRichBlock`s, converts compatible inline
+    buttons (or Bot API `{"inline_keyboard": ...}` dicts) into `tp.buttons()`,
+    keeps `user_id`/`requires_password` buttons attached cleanly, and sends via `tp.send()`.
+    """
+    upgraded = _upgrade_content(
+        content,
+        parse_mode=parse_mode,
+        reply_markup=reply_markup,
+        bot_api_keyboard=bot_api_keyboard,
+        auto_style=auto_style,
+        single_primary=single_primary,
+        align=align,
+        title=title,
+        subtitle=subtitle,
+        footer_text=footer_text,
+        user_id_as_url=user_id_as_url,
+    )
+    return await send(client, chat_id, upgraded, **send_kw)
+
+
+async def rich_edit(
+    client_or_target,
+    chat_id_or_content=None,
+    message_id: int | None = None,
+    content: "str | types.InputRichMessage | None" = None,
+    *,
+    parse_mode: enums.ParseMode | None = None,
+    reply_markup=None,
+    bot_api_keyboard=None,
+    auto_style: bool = False,
+    single_primary: bool = False,
+    align: str | None = None,
+    title=None,
+    subtitle=None,
+    footer_text=None,
+    user_id_as_url: bool = False,
+    suppress_not_modified: bool = True,
+    max_flood_wait: float = 10.0,
+    **edit_kw,
+):
+    """Drop-in replacement for `q.edit_message_text(...)` / `client.edit_message_text(...)`.
+
+    Upgrades HTML + `InlineKeyboardMarkup` / Bot API dicts into a Rich Card with
+    `tp.buttons()` and calls `tp.safe_edit()` cleanly.
+    """
+    is_target = isinstance(client_or_target, (types.CallbackQuery, types.Message))
+    raw_content = chat_id_or_content if is_target else content
+    if raw_content is None or (not is_target and (chat_id_or_content is None or message_id is None)):
+        raise TypeError("rich_edit() requires (client, chat_id, message_id, content) or (CallbackQuery|Message, content)")
+
+    upgraded = _upgrade_content(
+        raw_content,
+        parse_mode=parse_mode,
+        reply_markup=reply_markup,
+        bot_api_keyboard=bot_api_keyboard,
+        auto_style=auto_style,
+        single_primary=single_primary,
+        align=align,
+        title=title,
+        subtitle=subtitle,
+        footer_text=footer_text,
+        user_id_as_url=user_id_as_url,
+    )
+    if is_target:
+        return await safe_edit(
+            client_or_target,
+            upgraded,
+            suppress_not_modified=suppress_not_modified,
+            max_flood_wait=max_flood_wait,
+            **edit_kw,
+        )
+    return await safe_edit(
+        client_or_target,
+        chat_id_or_content,
+        message_id,
+        upgraded,
+        suppress_not_modified=suppress_not_modified,
+        max_flood_wait=max_flood_wait,
+        **edit_kw,
+    )
+
+
+async def rich_reply(
+    message_obj: "types.Message",
+    content: "str | types.InputRichMessage",
+    *,
+    parse_mode: enums.ParseMode | None = None,
+    reply_markup=None,
+    bot_api_keyboard=None,
+    auto_style: bool = False,
+    single_primary: bool = False,
+    align: str | None = None,
+    title=None,
+    subtitle=None,
+    footer_text=None,
+    user_id_as_url: bool = False,
+    **reply_kw,
+):
+    """Drop-in replacement for `message.reply_text(html, reply_markup=...)`."""
+    upgraded = _upgrade_content(
+        content,
+        parse_mode=parse_mode,
+        reply_markup=reply_markup,
+        bot_api_keyboard=bot_api_keyboard,
+        auto_style=auto_style,
+        single_primary=single_primary,
+        align=align,
+        title=title,
+        subtitle=subtitle,
+        footer_text=footer_text,
+        user_id_as_url=user_id_as_url,
+    )
+    return await reply(message_obj, upgraded, **reply_kw)
+
+
+async def rich_answer(
+    message_obj: "types.Message",
+    content: "str | types.InputRichMessage",
+    *,
+    parse_mode: enums.ParseMode | None = None,
+    reply_markup=None,
+    bot_api_keyboard=None,
+    auto_style: bool = False,
+    single_primary: bool = False,
+    align: str | None = None,
+    title=None,
+    subtitle=None,
+    footer_text=None,
+    user_id_as_url: bool = False,
+    **answer_kw,
+):
+    """Drop-in replacement for `message.answer(...)` that upgrades HTML + keyboards to Rich Cards."""
+    upgraded = _upgrade_content(
+        content,
+        parse_mode=parse_mode,
+        reply_markup=reply_markup,
+        bot_api_keyboard=bot_api_keyboard,
+        auto_style=auto_style,
+        single_primary=single_primary,
+        align=align,
+        title=title,
+        subtitle=subtitle,
+        footer_text=footer_text,
+        user_id_as_url=user_id_as_url,
+    )
+    return await answer(message_obj, upgraded, **answer_kw)

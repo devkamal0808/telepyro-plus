@@ -227,6 +227,14 @@ your `login_url` configuration).
 `disabled_btn(...)` is inert by design — a visual-only label, never
 tappable, never dispatched anywhere.
 
+## Upgrading Existing Keyboards & Bot API Dicts (`compat.py`)
+
+If you are migrating an existing bot that still builds classic `InlineKeyboardMarkup` objects or raw `{"inline_keyboard": ...}` dicts, you do not need to rewrite every button manually:
+
+- `tp.auto_style(target, semantic=True, single_primary=True)` automatically applies `Style.PRIMARY`, `Style.SUCCESS`, `Style.DANGER`, or `Style.DEFAULT` from button labels/`callback_data` across rich blocks, classic keyboards, and entire `InputRichMessage` cards.
+- `tp.split_inline_keyboard(kb)` converts every compatible row into `tp.buttons(...)` rich rows while preserving `user_id`, `pay=True`, `callback_game`, `requires_password=True`, and `ReplyKeyboardMarkup` in a residual native markup.
+- `tp.from_bot_api_dict(payload, as_rich=True, semantic=True, single_primary=True)` and `tp.from_bot_api_buttons(payload, ...)` parse raw Bot API JSON/dict payloads directly.
+
 ## Full working example
 
 See [09-full-example.md](09-full-example.md) for a complete, runnable bot

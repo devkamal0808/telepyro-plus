@@ -146,6 +146,24 @@ Exactly `send(client, chat_id, tp.text(plain_text), fallback_text=plain_text, **
 (and the `edit()` equivalent) — same `client`/`chat_id` rules as above,
 same `**kw` passthrough for `reply_markup`/`disable_notification`/etc.
 
+## `rich_send()`, `rich_edit()`, `rich_reply()`, and `rich_answer()`
+
+Drop-in migration wrappers that accept either an `InputRichMessage` or
+legacy Telegram HTML/Markdown text alongside a classic `InlineKeyboardMarkup`
+or raw `bot_api_keyboard={"inline_keyboard": ...}` dict, automatically
+upgrading them into a structured Rich Card (with optional `auto_style=True`,
+`single_primary=True`, `title=`, `subtitle=`, `footer_text=`):
+
+```python
+await tp.rich_reply(
+    message,
+    "<b>Control Panel</b>\n<blockquote>Choose an action</blockquote>",
+    reply_markup=legacy_kb,
+    auto_style=True,
+    single_primary=True,
+)
+```
+
 ## `is_bot_client()`
 
 ```python

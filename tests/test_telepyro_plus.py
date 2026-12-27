@@ -1169,3 +1169,155 @@ def test_kurigram_inline_fixes_converters_styling_and_hybrid_delivery():
 
     with pytest.raises(ValueError, match="send_invoice"):
         run(tp.send(bot, 123, tp.text("Not invoice"), reply_markup=valid_pay_kb))
+
+
+def test_compat_html_bot_api_bridge_auto_style_and_rich_wrappers():
+    bot = FakeClient(is_bot=True)
+    user = FakeClient(is_bot=False)
+
+    # 1. split_inline_keyboard + infer_button_style + auto_style
+    mixed_kb = types.InlineKeyboardMarkup(
+        [
+            [
+                types.InlineKeyboardButton("Confirm Action", callback_data="confirm_1"),
+                types.InlineKeyboardButton("Cancel Input", callback_data="cancel_1"),
+            ],
+            [
+                types.InlineKeyboardButton("Start MiniApp", web_app=types.WebAppInfo(url="https://example.com/app")),
+                types.InlineKeyboardButton("Open Docs", url="https://example.com/docs"),
+            ],
+            [
+                tp.user_profile_btn("👤 Student Profile", 777),
+                tp.inline_btn("🔐 2FA Action", "pw_go", requires_password=True),
+            ],
+        ]
+    )
+    rich_rows, residual = tp.split_inline_keyboard(mixed_kb, user_id_as_url=False, align="center")
+    assert len(rich_rows) == 2
+    assert rich_rows[0].align == "center"
+    assert isinstance(residual, types.InlineKeyboardMarkup)
+    assert len(residual.inline_keyboard) == 1 and residual.inline_keyboard[0][0].user_id == 777
+
+    styled_card = tp.auto_style(
+        tp.message(tp.para("Test"), *rich_rows, reply_markup=residual),
+        single_primary=True,
+    )
+    assert styled_card.blocks[1].buttons[0].style == tp.Style.SUCCESS
+    assert styled_card.blocks[1].buttons[1].style == tp.Style.DANGER
+    assert styled_card.blocks[2].buttons[0].style == tp.Style.PRIMARY
+    assert styled_card.blocks[2].buttons[1].style == tp.Style.DEFAULT  # single_primary
+
+    # 2. Raw Bot API JSON dict bridge (inline + reply keyboards + rich split)
+    raw_bot_api = {
+        "inline_keyboard": [
+            [
+                {"text": "Claim Voucher", "callback_data": "claim_1", "style": "success"},
+                {"text": "Borderless", "callback_data": "link_1", "style": "link"},
+                {"text": "Copy Code", "copy_text": {"text": "SAVE20"}},
+            ],
+            [
+                {"text": "Open MiniApp", "web_app": {"url": "https://example.com/app"}, "icon_custom_emoji_id": "5368324170671202286"},
+                {"text": "Profile", "user_id": 999, "style": "primary"},
+            ],
+        ]
+    }
+    as_classic = tp.from_bot_api_dict(raw_bot_api, as_rich=False)
+    assert isinstance(as_classic, types.InlineKeyboardMarkup)
+    assert as_classic.inline_keyboard[0][0].style == tp.Style.SUCCESS
+    assert as_classic.inline_keyboard[0][1].style == tp.Style.DEFAULT  # LINK safe on classic
+    assert as_classic.inline_keyboard[0][2].copy_text.text == "SAVE20"
+    assert as_classic.inline_keyboard[1][1].user_id == 999
+
+    b_rich, b_res = tp.from_bot_api_dict(raw_bot_api, as_rich=True, user_id_as_url=False, align="left")
+    assert len(b_rich) == 1
+    assert b_rich[0].buttons[1].style == tp.Style.LINK
+    assert b_res.inline_keyboard[0][0].web_app.url == "https://example.com/app"
+    assert b_res.inline_keyboard[0][1].user_id == 999
+
+    rk_dict = {"keyboard": [[{"text": "Share Location", "request_location": True, "style": "primary"}]], "one_time_keyboard": True}
+    parsed_rk = tp.from_bot_api_dict(rk_dict)
+    assert isinstance(parsed_rk, types.ReplyKeyboardMarkup)
+    assert parsed_rk.keyboard[0][0].style == tp.Style.PRIMARY
+
+    # 3. HTML -> InputRichMessage (with mixed InlineKeyboardMarkup / Bot API dict) + validation & write()
+    html_payload = (
+        "<h2>Batch Announcement</h2>"
+        "<p>Hello <b>Students</b>! <i>Read</i> <tg-spoiler>notes</tg-spoiler> and "
+        "<a href=\"https://example.com\">Docs</a> <tg-emoji emoji-id=\"5368324170671202286\">🚀</tg-emoji></p>"
+        "<hr/>"
+        "<pre><code class=\"language-python\">print('ok')</code></pre>"
+        "<blockquote expandable>Expanded details</blockquote>"
+        "<details><summary>FAQ</summary><p>Answer line</p></details>"
+    )
+    html_card = tp.from_html(
+        html_payload,
+        reply_markup=mixed_kb,
+        auto_style_buttons=True,
+        single_primary=True,
+        footer_text="Powered by TelePyro+",
+    )
+    tp.validate(html_card)
+    assert isinstance(html_card.blocks[0], types.InputRichBlockSectionHeading)
+    assert any(isinstance(b, types.InputRichBlockPreformatted) and b.language == "python" for b in html_card.blocks)
+    assert any(isinstance(b, types.InputRichBlockDetails) for b in html_card.blocks)
+    assert isinstance(tp.get_attached_markup(html_card), types.InlineKeyboardMarkup)
+
+    async def write_html_card():
+        return await html_card.write(client=bot, chat_id=123)
+
+    raw_html_card = run(write_html_card())
+    assert len(raw_html_card.blocks) >= 8
+
+    # 4. Drop-in rich_send, rich_edit, rich_reply, rich_answer
+    class InboundMsg(types.Message):
+        def __init__(self, client, chat_id: int, msg_id: int):
+            self._client = client
+            self.chat = FakeChat(chat_id)
+            self.id = msg_id
+            self.recorded = []
+
+        async def reply_rich(self, rich_message, reply_markup=None, **kw):
+            self.recorded.append(("reply_rich", rich_message, reply_markup))
+            return "replied"
+
+        async def answer_rich(self, rich_message, reply_markup=None, **kw):
+            self.recorded.append(("answer_rich", rich_message, reply_markup))
+            return "answered"
+
+    class FakeCQ(types.CallbackQuery):
+        def __init__(self, msg):
+            self.message = msg
+            self.id = "cq1"
+
+    run(
+        tp.rich_send(
+            bot,
+            "-100555",
+            "<b>Hello</b>\n\nSecond paragraph",
+            bot_api_keyboard={"inline_keyboard": [[{"text": "Approve", "callback_data": "ok"}]]},
+            auto_style=True,
+        )
+    )
+    kind, cid, kw = bot.calls[-1]
+    assert (kind, cid) == ("rich", -100555)
+    rich_sent = kw["rich_message"]
+    assert len(rich_sent.blocks) == 3  # 2 paras + 1 rich button row
+    assert rich_sent.blocks[2].buttons[0].style == tp.Style.SUCCESS
+
+    inbound = InboundMsg(bot, 123, 55)
+    assert run(tp.rich_reply(inbound, "<b>Hi</b>", reply_markup=mixed_kb, auto_style=True)) == "replied"
+    assert isinstance(inbound.recorded[-1][2], types.InlineKeyboardMarkup)  # residual row attached!
+
+    assert run(tp.rich_answer(inbound, "Plain", parse_mode=enums.ParseMode.DISABLED)) == "answered"
+    assert run(tp.rich_edit(FakeCQ(inbound), "<b>Edited</b>", auto_style=True)) == "edited"
+
+    # Markdown mode + userbot fallback
+    md_upgraded = tp.upgrade_message("**Bold** item", parse_mode=enums.ParseMode.MARKDOWN, reply_markup=mixed_kb, auto_style_buttons=True)
+    assert md_upgraded.markdown == "**Bold** item"
+    assert isinstance(tp.get_attached_markup(md_upgraded), types.InlineKeyboardMarkup)
+
+    run(tp.rich_send(user, 999, "<b>Fallback</b> test", reply_markup=types.InlineKeyboardMarkup([[types.InlineKeyboardButton("Cancel", callback_data="c")]]), auto_style=True))
+    ukind, ucid, utxt, ukw = user.calls[-1]
+    assert (ukind, ucid, utxt) == ("plain", 999, "Fallback test")
+    assert ukw["entities"][0].type == enums.MessageEntityType.BOLD
+    assert ukw["reply_markup"].inline_keyboard[0][0].style == tp.Style.DANGER
