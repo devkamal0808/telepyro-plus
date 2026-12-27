@@ -1,0 +1,73 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package with test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Verify public exports
+        run: |
+          python -c "import telepyro_plus as tp; missing = [x for x in tp.__all__ if not hasattr(tp, x)]; print('exports:', len(tp.__all__), 'missing:', missing); assert not missing"
+
+      - name: Run test suite
+        run: pytest -v
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify release tag matches pyproject.toml version
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+
+          with open("pyproject.toml", "rb") as f:
+              pkg_ver = tomllib.load(f)["project"]["version"]
+
+          tag_ver = os.environ["RELEASE_TAG"].lstrip("v")
+          print(f"pyproject={pkg_ver} release_tag={tag_ver}")
+          assert pkg_ver == tag_ver, (
+              f"Version mismatch: pyproject.toml has {pkg_ver!r}, "
+              f"but release tag has {tag_ver!r}"
+          )
+          PY
+
+      - name: Build distribution artifacts
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          python -m twine check dist/*
+
+      - name: Publish package to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
