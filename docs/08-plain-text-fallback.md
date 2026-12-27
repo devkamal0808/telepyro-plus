@@ -67,11 +67,7 @@ The auto-flatten is a safety net, not a design tool. Write your own
 - You want a genuinely different (usually shorter) message for
   user-account recipients rather than a literal transcript of the rich
   version.
-- Buttons matter — button labels flatten to `[Label]` text with no way to
-  tap them; if the action needs to survive without Rich Messages, pass a
-  classic `reply_markup=InlineKeyboardMarkup(...)` instead (works on both
-  the bot and the user-account code path — see
-  [07-sending-editing-replying.md](07-sending-editing-replying.md)).
+- **Interactive buttons & userbots:** `flatten_to_entities(msg)` (and `to_caption(msg)`) automatically convert `tp.buttons(...)` into classic `InlineKeyboardMarkup` (mapping `Style.LINK -> Style.DEFAULT`) so buttons remain interactive for bots during `schedule_date` sends or media captions. However, Telegram does not let user-account senders attach inline keyboards at all — if you need an action link to remain visible on userbot accounts, include a readable URL or text fallback too.
 
 ```python
 await tp.send(
