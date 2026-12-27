@@ -1,7 +1,7 @@
 # `TelePyro+` v1.1.0 — Complete Developer Documentation & Full API Manual
 
 > **Version:** `1.1.0` (`__author__ = "Kamal Kumar"`)  
-> **Dependency:** `Kurigram >= 2.2.26` (verified on `Kurigram 2.2.28`, Python `3.12.10`, `requires-python >= 3.9`)  
+> **Tested Stack:** Python `3.12.10`, `Kurigram 2.2.28` (`Kurigram >= 2.2.26`, `requires-python >= 3.10`)  
 > **Public Exports:** All `172` symbols in `telepyro_plus.__all__` (plus `_sanitize_button_text` alias)  
 > **Test Suite:** `tests/test_telepyro_plus.py` (`33 passed`)
 
