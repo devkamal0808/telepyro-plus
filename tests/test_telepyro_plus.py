@@ -1048,3 +1048,124 @@ def test_layer_238_full_roundtrip_and_reply_keyboard_serialization():
     assert raw_rk[1].style.bg_success is True
     assert raw_rk[2].style.bg_danger is True
     assert raw_rk[3].style is None  # LINK -> DEFAULT
+
+
+def test_kurigram_inline_fixes_converters_styling_and_hybrid_delivery():
+    # 1. patch_kurigram() is idempotent and fixes requires_password + string user_id + PeerIdInvalid fallback
+    assert tp.patch_kurigram() is False  # already applied on package import
+
+    class PeerCheckingClient(FakeClient):
+        def __init__(self, fail_peer: bool = False):
+            super().__init__(is_bot=True)
+            self.fail_peer = fail_peer
+            self.resolved_ids = []
+
+        async def resolve_peer(self, peer_id):
+            self.resolved_ids.append(peer_id)
+            if self.fail_peer:
+                raise errors.PeerIdInvalid()
+            return await super().resolve_peer(peer_id)
+
+    bot = PeerCheckingClient(fail_peer=False)
+    unseen_bot = PeerCheckingClient(fail_peer=True)
+
+    pw_btn = tp.inline_btn("🔐 Confirm 2FA", "del_all", requires_password=True, style=tp.Style.DANGER)
+    raw_str_profile = types.InlineKeyboardButton("👤 Raw Str", user_id="987654", style=tp.Style.PRIMARY)
+
+    async def write_fixes():
+        raw_pw = await pw_btn.write(bot)
+        raw_str = await raw_str_profile.write(bot)
+        raw_fallback = await raw_str_profile.write(unseen_bot)
+        return raw_pw, raw_str, raw_fallback
+
+    raw_pw, raw_str, raw_fallback = run(write_fixes())
+    assert isinstance(raw_pw.type, raw.types.InlineButtonTypeCallback)
+    assert raw_pw.type.requires_password is True
+    assert bot.resolved_ids[-1] == 987654  # coerced from str -> int, avoiding ResolvePhone
+    assert raw_str_profile.user_id == "987654"  # restored cleanly
+    assert isinstance(raw_str.type, raw.types.InputInlineButtonTypeUserProfile)
+    assert isinstance(raw_fallback.type, raw.types.InlineButtonTypeUrl)
+    assert raw_fallback.type.url == "tg://user?id=987654"
+
+    # 2. Bidirectional conversion: InlineKeyboardMarkup -> tp.buttons()
+    classic_kb = types.InlineKeyboardMarkup(
+        [
+            [
+                types.InlineKeyboardButton("Confirm", callback_data="yes", icon_custom_emoji_id="5368324170671202286", style=tp.Style.SUCCESS),
+                types.InlineKeyboardButton("Student", user_id=777, style=tp.Style.PRIMARY),
+            ],
+            [types.InlineKeyboardButton("Copy", copy_text="ABC")],
+        ]
+    )
+    rich_rows = tp.from_inline_keyboard(classic_kb, align="center")
+    assert len(rich_rows) == 2
+    assert rich_rows[0].align == "center"
+    assert isinstance(rich_rows[0].buttons[0].text[0], types.RichTextCustomEmoji)
+    assert rich_rows[0].buttons[1].url == "tg://user?id=777"
+    with pytest.raises(ValueError):
+        tp.to_rich_button(tp.pay_btn("Pay"))
+    with pytest.raises(ValueError):
+        tp.to_rich_button(pw_btn)
+
+    # 3. style_keyboard() semantic tinting + single_primary softening + LINK safety
+    raw_menu = types.InlineKeyboardMarkup(
+        [
+            [
+                types.InlineKeyboardButton("Start Checkout", callback_data="start", style=tp.Style.PRIMARY),
+                types.InlineKeyboardButton("Open Link", callback_data="open", style=tp.Style.LINK),
+            ],
+            [
+                types.InlineKeyboardButton("Approve User", callback_data="approve"),
+                types.InlineKeyboardButton("Ban User", callback_data="ban"),
+            ],
+        ]
+    )
+    styled_menu = tp.style_keyboard(raw_menu, semantic=True, single_primary=True, overwrite=True)
+    assert styled_menu.inline_keyboard[0][0].style == tp.Style.PRIMARY
+    assert styled_menu.inline_keyboard[0][1].style == tp.Style.DEFAULT  # single_primary + LINK safe
+    assert styled_menu.inline_keyboard[1][0].style == tp.Style.SUCCESS
+    assert styled_menu.inline_keyboard[1][1].style == tp.Style.DANGER
+
+    # 4. Hybrid cards + hybrid_message() mixing rich blocks AND InlineKeyboardButton rows seamlessly
+    hybrid_card = tp.card(
+        "Hybrid Panel",
+        blocks=[tp.callout("Details inside card", kind="info")],
+        buttons_rows=[
+            tp.buttons(tp.btn("Rich Row", "rich_1", style=tp.Style.DEFAULT)),
+            [tp.user_profile_btn("👤 Student Profile", 4242, style=tp.Style.PRIMARY), pw_btn],
+        ],
+    )
+    attached = tp.get_attached_markup(hybrid_card)
+    assert isinstance(attached, types.InlineKeyboardMarkup)
+    assert len(hybrid_card.blocks) == 4  # heading, divider, callout, rich button row
+    assert len(attached.inline_keyboard[0]) == 2
+
+    run(tp.send(bot, "-100123", hybrid_card))
+    kind, _, kw = bot.calls[-1]
+    assert kind == "rich"
+    assert isinstance(kw["reply_markup"], types.InlineKeyboardMarkup)
+    assert kw["reply_markup"].inline_keyboard[0][0].user_id == 4242
+
+    # Fallback merges rich row + attached inline row cleanly
+    user_client = FakeClient(is_bot=False)
+    run(tp.send(user_client, 555, hybrid_card))
+    _, _, _, u_kw = user_client.calls[-1]
+    assert len(u_kw["reply_markup"].inline_keyboard) == 2
+
+    hm = tp.hybrid_message(tp.para("Hi"), [tp.user_profile_btn("Profile", 11)])
+    assert tp.get_attached_markup(hm).inline_keyboard[0][0].user_id == 11
+
+    patched = tp.patch_message(hybrid_card, footer_text="v1.2.0")
+    assert tp.get_attached_markup(patched) is not None
+
+    # 5. Invoice pay=True validation + send() safeguard
+    bad_pay_kb = types.InlineKeyboardMarkup([[types.InlineKeyboardButton("Other", callback_data="x"), tp.pay_btn("Pay")]])
+    errs = tp.check_inline_keyboard(bad_pay_kb, is_invoice=False)
+    assert any("send_invoice" in e for e in errs)
+    assert any("first button" in e for e in errs)
+
+    valid_pay_kb = tp.inline_markup([tp.pay_btn("Pay ⭐")])
+    assert tp.validate_inline_keyboard(valid_pay_kb, is_invoice=True) is valid_pay_kb
+
+    with pytest.raises(ValueError, match="send_invoice"):
+        run(tp.send(bot, 123, tp.text("Not invoice"), reply_markup=valid_pay_kb))

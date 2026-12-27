@@ -1,9 +1,9 @@
-# `TelePyro+` v1.1.0 — Complete Developer Documentation & Full API Manual
+# `TelePyro+` v1.2.0 — Complete Developer Documentation & Full API Manual
 
-> **Version:** `1.1.0` (`__author__ = "Kamal Kumar"`)  
+> **Version:** `1.2.0` (`__author__ = "Kamal Kumar"`)  
 > **Tested Stack:** Python `3.12.10`, `Kurigram 2.2.28` (`Kurigram >= 2.2.26`, `requires-python >= 3.10`)  
-> **Public Exports:** All `172` symbols in `telepyro_plus.__all__` (plus `_sanitize_button_text` alias)  
-> **Test Suite:** `tests/test_telepyro_plus.py` (`33 passed`)
+> **Public Exports:** All `182` symbols in `telepyro_plus.__all__` (plus `_sanitize_button_text` alias)  
+> **Test Suite:** `tests/test_telepyro_plus.py` (`36 passed`)
 
 This document is the **complete, end-to-end manual** for the updated `TelePyro+` library — covering every module, every function signature, defaults, constraints, JSON template schema, button/keyboard engine, delivery/media/broadcast/streaming wrappers, error prevention rules, and working production recipes.
 
@@ -26,7 +26,7 @@ This document is the **complete, end-to-end manual** for the updated `TelePyro+`
 13. [Fallback Compilation, HTML Exporter & JSON Template Engine](#13-fallback-compilation-html-exporter--json-template-engine)
 14. [Protocol Constraints & Common Pitfalls](#14-protocol-constraints--common-pitfalls)
 15. [Full Production Bot Template](#15-full-production-bot-template)
-16. [Complete Alphabetical Export Index (`172` Exports)](#16-complete-alphabetical-export-index-172-exports)
+16. [Complete Alphabetical Export Index (`182` Exports)](#16-complete-alphabetical-export-index-182-exports)
 
 ---
 
@@ -217,6 +217,10 @@ Use these whenever you need `user_id` profile links, `pay=True` Stars checkout, 
   - `to_inline_keyboard_button(btn_obj, *, link_style=Style.DEFAULT) -> types.InlineKeyboardButton` — converts `RichMessageButton` or sanitizes `InlineKeyboardButton`.
   - `to_inline_keyboard(source, *, link_style=Style.DEFAULT, cols=None) -> types.InlineKeyboardMarkup | None` — accepts `InputRichMessage`, `InputRichBlockButtons`, `InlineKeyboardMarkup`, single button, or mixed sequences of rows/buttons. Returns `None` if no buttons exist.
   - `inline_markup(*rows, cols=None, link_style=Style.DEFAULT) -> types.InlineKeyboardMarkup` — accepts mixed `tp.buttons(...)`, `tp.inline_btn(...)` lists, flat buttons, `InputRichMessage`, or `InlineKeyboardMarkup`; raises `ValueError` if empty.
+  - `to_rich_button(btn_obj, *, user_id_as_url=True)` & `from_inline_keyboard(source, *, align=None, user_id_as_url=True, cols=None)` *(alias: `to_rich_buttons`)* — bidirectional conversion from `InlineKeyboardMarkup` / `InlineKeyboardButton` into `tp.buttons(...)` rows.
+  - `style_keyboard(source, *, mapper=None, semantic=False, primary_keywords=None, success_keywords=None, danger_keywords=None, single_primary=False, overwrite=False, link_style=Style.DEFAULT)` — restyles an existing keyboard cleanly with `Style.LINK -> DEFAULT` and optional single-CTA softening.
+  - `attach_markup(msg, reply_markup)`, `get_attached_markup(msg)`, `hybrid_message(*items, reply_markup=None, prefer_rich_buttons=False)`, and `patch_kurigram()` — seamless Rich + Native `InlineKeyboardMarkup` composition plus automatic Kurigram `InlineKeyboardButton.write()` fixes (`requires_password`, numeric-string `user_id`, unseen `PeerIdInvalid` `tg://user?id=` fallback).
+  - `check_inline_keyboard(markup, *, is_invoice=False, is_game=False)` & `validate_inline_keyboard(...)` — pre-flight validation of native `InlineKeyboardMarkup` constraints (`pay=True`, `callback_game`, `Style.LINK`, `requires_password`).
 
 ```python
 kb = tp.inline_markup(
@@ -549,16 +553,16 @@ app.run()
 
 ---
 
-## 16. Complete Alphabetical Export Index (`172` Exports)
+## 16. Complete Alphabetical Export Index (`182` Exports)
 
 Verified from [src/telepyro_plus/__init__.py](src/telepyro_plus/__init__.py):
 
-- **A:** `BroadcastReport`, `Broadcaster`, `CallbackContext`, `CallbackEntry`, `CallbackStore`, `DraftStream`, `FallbackResult`, `MAX_RICH_MESSAGE_CHARS`, `Paginator`, `PollView`, `ProgressCard`, `RichTextArg`, `RichValidationError`, `Router`, `Style`, `TELEGRAM_MAX_CAPTION_LENGTH`, `TELEGRAM_MAX_TEXT_LENGTH`, `TabItem`, `TempMessageHandle`, `ToggleOption`, `accordion`, `alert_card`, `anchor_block`, `anchor_link`, `anchor_target`, `animation_block`, `animation_media`, `answer`, `audio_block`, `audio_media`
-- **B–C:** `badge`, `bank_card`, `bento_grid`, `blockquote`, `blocks_message`, `bold`, `bot_command`, `breadcrumbs`, `broadcast`, `btn`, `bullet_list`, `button_grid`, `buttons`, `buttons_grid`, `callout`, `caption`, `card`, `cashtag`, `check`, `code`, `collage`, `comparison_table`, `confirm_card`, `copy_btn`, `copy_message`, `countdown`, `custom_emoji`
-- **D–F:** `date_time`, `details`, `diff_block`, `digest_card`, `disabled_btn`, `divider`, `document_block`, `document_media`, `edit`, `edit_markup`, `email`, `expandable_quote`, `flatten_message`, `flatten_to_entities`, `footer`, `footnote_link`, `footnote_ref`, `from_dict`, `from_rich_message`
-- **G–M:** `game_btn`, `get_effects`, `hashtag`, `heading`, `html_message`, `inline_btn`, `inline_button`, `inline_markup`, `inline_rich_article`, `inline_rich_content`, `is_bot_client`, `italic`, `kbd`, `kv_table`, `link`, `link_btn`, `list_item`, `login_btn`, `map_block`, `markdown_message`, `marked`, `math_block`, `math_inline`, `mention`, `mention_id`, `message`, `meter`, `msg_link`
-- **N–R:** `named_media`, `ordered_list`, `para`, `patch_message`, `pay_btn`, `phone_number`, `photo_block`, `photo_media`, `pick_effect`, `pill`, `preformatted`, `preview`, `price`, `promo_card`, `pull_quote`, `quick`, `quick_edit`, `rating`, `release_card`, `render_template`, `reply`, `reply_btn`, `reply_keyboard`
-- **S–Z:** `safe_edit`, `sanitize_button_text`, `secret`, `send`, `send_document`, `send_photo`, `send_temp`, `send_video`, `slideshow`, `small_caps`, `split_fallback_text`, `spoiler`, `stream`, `strike`, `subscript`, `superscript`, `switch_inline_btn`, `switch_inline_chosen_btn`, `switch_inline_here_btn`, `tab_bar`, `table`, `table_cell`, `text`, `text_message`, `thinking`, `timeline`, `timestamp`, `to_caption`, `to_dict`, `to_html`, `to_inline_keyboard`, `to_inline_keyboard_button`, `toggle_rows`, `ton_address`, `tree`, `underline`, `url_btn`, `user_mention`, `user_profile_btn`, `validate`, `video_block`, `video_media`, `voice_block`, `voice_media`, `webapp_btn`
+- **A:** `BroadcastReport`, `Broadcaster`, `CallbackContext`, `CallbackEntry`, `CallbackStore`, `DraftStream`, `FallbackResult`, `MAX_RICH_MESSAGE_CHARS`, `Paginator`, `PollView`, `ProgressCard`, `RichTextArg`, `RichValidationError`, `Router`, `Style`, `TELEGRAM_MAX_CAPTION_LENGTH`, `TELEGRAM_MAX_TEXT_LENGTH`, `TabItem`, `TempMessageHandle`, `ToggleOption`, `accordion`, `alert_card`, `anchor_block`, `anchor_link`, `anchor_target`, `animation_block`, `animation_media`, `answer`, `attach_markup`, `audio_block`, `audio_media`
+- **B–C:** `badge`, `bank_card`, `bento_grid`, `blockquote`, `blocks_message`, `bold`, `bot_command`, `breadcrumbs`, `broadcast`, `btn`, `bullet_list`, `button_grid`, `buttons`, `buttons_grid`, `callout`, `caption`, `card`, `cashtag`, `check`, `check_inline_keyboard`, `code`, `collage`, `comparison_table`, `confirm_card`, `copy_btn`, `copy_message`, `countdown`, `custom_emoji`
+- **D–F:** `date_time`, `details`, `diff_block`, `digest_card`, `disabled_btn`, `divider`, `document_block`, `document_media`, `edit`, `edit_markup`, `email`, `expandable_quote`, `flatten_message`, `flatten_to_entities`, `footer`, `footnote_link`, `footnote_ref`, `from_dict`, `from_inline_keyboard`, `from_rich_message`
+- **G–M:** `game_btn`, `get_attached_markup`, `get_effects`, `hashtag`, `heading`, `html_message`, `hybrid_message`, `inline_btn`, `inline_button`, `inline_markup`, `inline_rich_article`, `inline_rich_content`, `is_bot_client`, `italic`, `kbd`, `kv_table`, `link`, `link_btn`, `list_item`, `login_btn`, `map_block`, `markdown_message`, `marked`, `math_block`, `math_inline`, `mention`, `mention_id`, `message`, `meter`, `msg_link`
+- **N–R:** `named_media`, `ordered_list`, `para`, `patch_kurigram`, `patch_message`, `pay_btn`, `phone_number`, `photo_block`, `photo_media`, `pick_effect`, `pill`, `preformatted`, `preview`, `price`, `promo_card`, `pull_quote`, `quick`, `quick_edit`, `rating`, `release_card`, `render_template`, `reply`, `reply_btn`, `reply_keyboard`
+- **S–Z:** `safe_edit`, `sanitize_button_text`, `secret`, `send`, `send_document`, `send_photo`, `send_temp`, `send_video`, `slideshow`, `small_caps`, `split_fallback_text`, `spoiler`, `stream`, `strike`, `style_keyboard`, `subscript`, `superscript`, `switch_inline_btn`, `switch_inline_chosen_btn`, `switch_inline_here_btn`, `tab_bar`, `table`, `table_cell`, `text`, `text_message`, `thinking`, `timeline`, `timestamp`, `to_caption`, `to_dict`, `to_html`, `to_inline_keyboard`, `to_inline_keyboard_button`, `to_rich_button`, `to_rich_buttons`, `toggle_rows`, `ton_address`, `tree`, `underline`, `url_btn`, `user_mention`, `user_profile_btn`, `validate`, `validate_inline_keyboard`, `video_block`, `video_media`, `voice_block`, `voice_media`, `webapp_btn`
 
 > *(Note: `_sanitize_button_text` is also exported as a module attribute on `telepyro_plus` for internal/compatibility use.)*
 
@@ -567,4 +571,4 @@ Verified from [src/telepyro_plus/__init__.py](src/telepyro_plus/__init__.py):
 ### Related Documentation in Repository
 - [README.md](README.md) — Project overview, quick start, and architecture
 - [docs/README.md](docs/README.md) — Step-by-step topic guides (`01` through `11`)
-- [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py) — Verified unit test suite (`33 passed`)
+- [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py) — Verified unit test suite (`36 passed`)

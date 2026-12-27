@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Iterable, Sequence, Union
+import functools
+from typing import Callable, Iterable, Sequence, Union
 
-from pyrogram import enums, types
+from pyrogram import enums, errors, raw, types
 
 # A "rich text" argument anywhere in TelePyro+ accepts: a plain str, a list
 # mixing str/RichText parts (auto-concatenated), or a single RichText node.
@@ -12,6 +13,74 @@ RichTextArg = Union[str, list, "types.RichText"]
 
 _ORDERED_LIST_TYPES = {"1", "a", "A", "i", "I"}
 _ALLOWED_BUTTON_ALIGNS = {"left", "center", "right"}
+_TELEPYRO_MARKUP_ATTR = "_telepyro_reply_markup"
+_KURIGRAM_PATCH_FLAG = "_telepyro_kurigram_patched"
+
+
+def _coerce_numeric_id(value: int | str) -> int | str:
+    if isinstance(value, str):
+        stripped = value.strip()
+        digits = stripped[1:] if stripped.startswith("-") else stripped
+        if digits.isdigit():
+            return int(stripped)
+    return value
+
+
+def patch_kurigram() -> bool:
+    """Apply safe, idempotent fixes for Kurigram `InlineKeyboardButton.write()`.
+
+    Fixes three upstream Kurigram `2.2.26-2.2.28` gaps at serialization time:
+    1. Forwards `requires_password=True` onto `raw.types.InlineButtonTypeCallback`
+       (Kurigram's `write()` constructs `InlineButtonTypeCallback` without it).
+    2. Casts numeric-string `user_id` (e.g. `"123456"`) to `int` so
+       `resolve_peer()` doesn't invoke `contacts.ResolvePhone` (`BOT_METHOD_INVALID`).
+    3. Gracefully falls back to `tg://user?id=<id>` URL when `resolve_peer(uid)`
+       raises `PeerIdInvalid`/`KeyError` for an unseen user profile button.
+    """
+    orig_write = types.InlineKeyboardButton.write
+    if getattr(orig_write, _KURIGRAM_PATCH_FLAG, False):
+        return False
+
+    @functools.wraps(orig_write)
+    async def _telepyro_inline_write(self: "types.InlineKeyboardButton", client):
+        orig_uid = getattr(self, "user_id", None)
+        coerced_uid = _coerce_numeric_id(orig_uid) if orig_uid is not None else None
+        if orig_uid is not None and coerced_uid != orig_uid:
+            self.user_id = coerced_uid  # type: ignore[assignment]
+        try:
+            try:
+                raw_btn = await orig_write(self, client)
+            except (errors.PeerIdInvalid, KeyError):
+                uid_val = getattr(self, "user_id", None)
+                if uid_val is None:
+                    raise
+                safe_style = None
+                if self.style != enums.ButtonStyle.DEFAULT or self.icon_custom_emoji_id is not None:
+                    safe_style = raw.types.KeyboardButtonStyle(
+                        bg_primary=self.style == enums.ButtonStyle.PRIMARY,
+                        bg_danger=self.style == enums.ButtonStyle.DANGER,
+                        bg_success=self.style == enums.ButtonStyle.SUCCESS,
+                        icon=int(self.icon_custom_emoji_id) if self.icon_custom_emoji_id is not None else None,
+                    )
+                raw_btn = raw.types.KeyboardInlineButton(
+                    text=self.text,
+                    type=raw.types.InlineButtonTypeUrl(url=f"tg://user?id={uid_val}"),
+                    style=safe_style,
+                )
+        finally:
+            if orig_uid is not None and coerced_uid != orig_uid:
+                self.user_id = orig_uid  # type: ignore[assignment]
+
+        if (
+            isinstance(getattr(raw_btn, "type", None), raw.types.InlineButtonTypeCallback)
+            and getattr(self, "requires_password", None) is not None
+        ):
+            raw_btn.type.requires_password = bool(self.requires_password)
+        return raw_btn
+
+    setattr(_telepyro_inline_write, _KURIGRAM_PATCH_FLAG, True)
+    types.InlineKeyboardButton.write = _telepyro_inline_write  # type: ignore[method-assign]
+    return True
 
 
 # ════════════════════════════════════════════════════════════════════
@@ -537,6 +606,8 @@ def inline_btn(
         )
     if requires_password and callback_data is None:
         raise ValueError("requires_password=True can only be used with callback_data")
+    if user_id is not None:
+        user_id = _coerce_numeric_id(user_id)
 
     return types.InlineKeyboardButton(
         text=plain_label,
@@ -736,6 +807,258 @@ def to_inline_keyboard(
         rows = [all_btns[i : i + cols] for i in range(0, len(all_btns), cols)]
 
     return types.InlineKeyboardMarkup(rows) if rows else None
+
+
+def to_rich_button(
+    btn_obj: "types.InlineKeyboardButton | types.RichMessageButton",
+    *,
+    user_id_as_url: bool = True,
+) -> types.RichMessageButton:
+    """Convert an `InlineKeyboardButton` into a `RichMessageButton` when supported.
+
+    Moves `icon_custom_emoji_id` into `[custom_emoji(...), text]` and, when
+    `user_id_as_url=True`, converts `user_id` profile links to `tg://user?id=...`.
+    Raises `ValueError` for native-only features (`pay`, `callback_game`,
+    `requires_password`, or `user_id` with `user_id_as_url=False`).
+    """
+    if isinstance(btn_obj, types.RichMessageButton):
+        return btn_obj
+    if not isinstance(btn_obj, types.InlineKeyboardButton):
+        raise TypeError(f"Expected InlineKeyboardButton or RichMessageButton, got {type(btn_obj).__name__}")
+
+    if btn_obj.pay is not None:
+        raise ValueError("InlineKeyboardButton(pay=True) cannot be represented in RichMessageButton; keep it in InlineKeyboardMarkup")
+    if btn_obj.callback_game is not None:
+        raise ValueError("InlineKeyboardButton(callback_game=...) cannot be represented in RichMessageButton; keep it in InlineKeyboardMarkup")
+    if btn_obj.requires_password:
+        raise ValueError("InlineKeyboardButton(requires_password=True) requires InlineKeyboardMarkup")
+
+    label: RichTextArg
+    if btn_obj.icon_custom_emoji_id is not None:
+        text_part = btn_obj.text if btn_obj.text.startswith(" ") or not btn_obj.text else f" {btn_obj.text}"
+        label = [custom_emoji(str(btn_obj.icon_custom_emoji_id), ""), text_part] if text_part else custom_emoji(str(btn_obj.icon_custom_emoji_id), "Button")
+    else:
+        label = btn_obj.text
+
+    style = btn_obj.style if btn_obj.style is not None else Style.DEFAULT
+
+    if btn_obj.user_id is not None:
+        if not user_id_as_url:
+            raise ValueError("InlineKeyboardButton(user_id=...) requires InlineKeyboardMarkup unless user_id_as_url=True")
+        uid = _coerce_numeric_id(btn_obj.user_id)
+        return url_btn(label, f"tg://user?id={uid}", style=style)
+
+    if btn_obj.callback_data is not None:
+        return link_btn(label, btn_obj.callback_data) if style == Style.LINK else btn(label, btn_obj.callback_data, style=style)
+    if btn_obj.url is not None:
+        return url_btn(label, btn_obj.url, style=style)
+    if btn_obj.web_app is not None:
+        return types.RichMessageButton(text=sanitize_button_text(label), web_app=btn_obj.web_app, style=style)
+    if btn_obj.login_url is not None:
+        return types.RichMessageButton(text=sanitize_button_text(label), login_url=btn_obj.login_url, style=style)
+    if btn_obj.switch_inline_query is not None:
+        return switch_inline_btn(label, btn_obj.switch_inline_query, style=style)
+    if btn_obj.switch_inline_query_current_chat is not None:
+        return switch_inline_here_btn(label, btn_obj.switch_inline_query_current_chat, style=style)
+    if btn_obj.switch_inline_query_chosen_chat is not None:
+        return types.RichMessageButton(
+            text=sanitize_button_text(label),
+            switch_inline_query_chosen_chat=btn_obj.switch_inline_query_chosen_chat,
+            style=style,
+        )
+    if btn_obj.copy_text is not None:
+        return copy_btn(label, btn_obj.copy_text.text, style=style)
+    if btn_obj.disabled is not None:
+        return disabled_btn(label, style=style)
+
+    raise ValueError(f"Unsupported InlineKeyboardButton with no recognized action: {btn_obj!r}")
+
+
+def from_inline_keyboard(
+    source,
+    *,
+    align: str | None = None,
+    user_id_as_url: bool = True,
+    cols: int | None = None,
+) -> list[types.InputRichBlockButtons]:
+    """Convert an `InlineKeyboardMarkup` or button rows into `tp.buttons(...)` rows."""
+    if source is None:
+        return []
+    if cols is not None and not 1 <= cols <= 8:
+        raise ValueError(f"cols must be between 1 and 8, got {cols!r}")
+    if align is not None and align not in _ALLOWED_BUTTON_ALIGNS:
+        raise ValueError(f"align must be one of {sorted(_ALLOWED_BUTTON_ALIGNS)}, got {align!r}")
+
+    raw_rows: list[list[types.RichMessageButton]] = []
+    if isinstance(source, types.InlineKeyboardMarkup):
+        for r in source.inline_keyboard:
+            if r:
+                raw_rows.append([to_rich_button(b, user_id_as_url=user_id_as_url) for b in r])
+    elif isinstance(source, types.InputRichBlockButtons):
+        return [source] if align is None else [buttons(*source.buttons, align=align)]
+    elif isinstance(source, (types.InlineKeyboardButton, types.RichMessageButton)):
+        raw_rows.append([to_rich_button(source, user_id_as_url=user_id_as_url)])
+    elif isinstance(source, Iterable) and not isinstance(source, (str, bytes)):
+        flat: list[types.RichMessageButton] = []
+        for item in source:
+            if isinstance(item, types.InputRichBlockButtons):
+                if flat:
+                    raw_rows.extend([flat[i : i + (cols or 8)] for i in range(0, len(flat), cols or 8)])
+                    flat.clear()
+                raw_rows.append(list(item.buttons))
+            elif isinstance(item, (types.InlineKeyboardButton, types.RichMessageButton)):
+                flat.append(to_rich_button(item, user_id_as_url=user_id_as_url))
+            elif isinstance(item, (list, tuple)):
+                if flat:
+                    raw_rows.extend([flat[i : i + (cols or 8)] for i in range(0, len(flat), cols or 8)])
+                    flat.clear()
+                if item:
+                    raw_rows.append([to_rich_button(b, user_id_as_url=user_id_as_url) for b in item])
+            else:
+                raise TypeError(f"Expected InlineKeyboardButton or row, got {type(item).__name__}")
+        if flat:
+            step = cols or 8
+            raw_rows.extend([flat[i : i + step] for i in range(0, len(flat), step)])
+    else:
+        raise TypeError(f"Cannot convert {type(source).__name__} via from_inline_keyboard()")
+
+    if cols is not None and raw_rows:
+        all_btns = [b for r in raw_rows for b in r]
+        return button_grid(all_btns, cols=cols, align=align)
+
+    out: list[types.InputRichBlockButtons] = []
+    for r in raw_rows:
+        out.extend(button_grid(r, cols=8, align=align))
+    return out
+
+
+to_rich_buttons = from_inline_keyboard
+
+_DEFAULT_SUCCESS_WORDS = ("confirm", "approve", "accept", "enable", "verify", "unlock", "done", "yes", "on", "active", "save")
+_DEFAULT_DANGER_WORDS = ("delete", "remove", "ban", "block", "lock", "disable", "cancel", "reject", "stop", "off", "reset", "revoke")
+_DEFAULT_PRIMARY_WORDS = ("start", "continue", "next", "upgrade", "subscribe", "checkout", "open", "submit", "launch")
+
+
+def style_keyboard(
+    source,
+    *,
+    mapper: Callable[["types.InlineKeyboardButton"], "enums.ButtonStyle | tuple[enums.ButtonStyle, str | int | None] | None"] | None = None,
+    semantic: bool = False,
+    primary_keywords: Sequence[str] | None = None,
+    success_keywords: Sequence[str] | None = None,
+    danger_keywords: Sequence[str] | None = None,
+    single_primary: bool = False,
+    overwrite: bool = False,
+    link_style: enums.ButtonStyle = Style.DEFAULT,
+) -> types.InlineKeyboardMarkup | None:
+    """Restyle an `InlineKeyboardMarkup` (or rich button rows) in one call.
+
+    - Converts `Style.LINK` -> `link_style` (`Style.DEFAULT`) everywhere.
+    - Pass `mapper=fn(btn)` to assign `(style, icon_custom_emoji_id)` dynamically,
+      OR `semantic=True` / keyword lists to tint confirmation, danger, and CTA buttons.
+    - `single_primary=True` keeps at most one solid `Style.PRIMARY` CTA button and
+      softens extra primary buttons to `Style.DEFAULT` (calm light look).
+    """
+    kb = to_inline_keyboard(source, link_style=link_style)
+    if kb is None:
+        return None
+
+    suc_kw = tuple(w.lower() for w in (success_keywords if success_keywords is not None else (_DEFAULT_SUCCESS_WORDS if semantic else ())))
+    dan_kw = tuple(w.lower() for w in (danger_keywords if danger_keywords is not None else (_DEFAULT_DANGER_WORDS if semantic else ())))
+    pri_kw = tuple(w.lower() for w in (primary_keywords if primary_keywords is not None else (_DEFAULT_PRIMARY_WORDS if semantic else ())))
+
+    primary_used = False
+    styled_rows: list[list[types.InlineKeyboardButton]] = []
+    for row in kb.inline_keyboard:
+        new_row: list[types.InlineKeyboardButton] = []
+        for btn_obj in row:
+            chosen_style = btn_obj.style if btn_obj.style is not None else Style.DEFAULT
+            chosen_icon = btn_obj.icon_custom_emoji_id
+
+            if mapper is not None:
+                mapped = mapper(btn_obj)
+                if isinstance(mapped, tuple):
+                    if mapped[0] is not None:
+                        chosen_style = mapped[0]
+                    if len(mapped) > 1 and mapped[1] is not None:
+                        chosen_icon = str(mapped[1])
+                elif mapped is not None:
+                    chosen_style = mapped
+            elif (chosen_style == Style.DEFAULT or overwrite) and (suc_kw or dan_kw or pri_kw):
+                haystack = f"{btn_obj.text} {btn_obj.callback_data or ''}".lower()
+                if any(w in haystack for w in dan_kw):
+                    chosen_style = Style.DANGER
+                elif any(w in haystack for w in suc_kw):
+                    chosen_style = Style.SUCCESS
+                elif any(w in haystack for w in pri_kw):
+                    chosen_style = Style.PRIMARY
+
+            chosen_style = _safe_keyboard_style(chosen_style, link_style=link_style)
+            if single_primary and chosen_style == Style.PRIMARY:
+                if primary_used:
+                    chosen_style = Style.DEFAULT
+                else:
+                    primary_used = True
+
+            new_row.append(
+                types.InlineKeyboardButton(
+                    text=btn_obj.text,
+                    icon_custom_emoji_id=chosen_icon,
+                    style=chosen_style,
+                    url=btn_obj.url,
+                    callback_data=btn_obj.callback_data,
+                    requires_password=btn_obj.requires_password,
+                    web_app=btn_obj.web_app,
+                    login_url=btn_obj.login_url,
+                    user_id=btn_obj.user_id,
+                    switch_inline_query=btn_obj.switch_inline_query,
+                    switch_inline_query_current_chat=btn_obj.switch_inline_query_current_chat,
+                    switch_inline_query_chosen_chat=btn_obj.switch_inline_query_chosen_chat,
+                    copy_text=btn_obj.copy_text,
+                    callback_game=btn_obj.callback_game,
+                    pay=btn_obj.pay,
+                    disabled=btn_obj.disabled,
+                )
+            )
+        styled_rows.append(new_row)
+
+    return types.InlineKeyboardMarkup(styled_rows)
+
+
+def attach_markup(msg: "types.InputRichMessage", reply_markup) -> types.InputRichMessage:
+    """Attach a classic `InlineKeyboardMarkup` / `ReplyKeyboardMarkup` (or rich/inline rows)
+    onto `msg` so `tp.send()`, `tp.edit()`, `tp.reply()`, and `tp.answer()` deliver both
+    the rich message body AND the attached keyboard seamlessly.
+    """
+    if not isinstance(msg, types.InputRichMessage):
+        raise TypeError(f"Expected InputRichMessage, got {type(msg).__name__}")
+    if reply_markup is None:
+        if hasattr(msg, _TELEPYRO_MARKUP_ATTR):
+            delattr(msg, _TELEPYRO_MARKUP_ATTR)
+        return msg
+    coerced = (
+        reply_markup
+        if isinstance(reply_markup, (types.ReplyKeyboardRemove, types.ForceReply, types.ReplyKeyboardMarkup))
+        else to_inline_keyboard(reply_markup)
+    )
+    if isinstance(reply_markup, types.ReplyKeyboardMarkup):
+        coerced = reply_keyboard(
+            *reply_markup.keyboard,
+            resize_keyboard=bool(reply_markup.resize_keyboard) if reply_markup.resize_keyboard is not None else True,
+            is_persistent=reply_markup.is_persistent,
+            one_time_keyboard=reply_markup.one_time_keyboard,
+            selective=reply_markup.selective,
+            placeholder=reply_markup.placeholder,
+            force_reply=reply_markup.force_reply,
+        )
+    if coerced is not None:
+        setattr(msg, _TELEPYRO_MARKUP_ATTR, coerced)
+    return msg
+
+
+def get_attached_markup(msg: "types.InputRichMessage"):
+    """Return any classic `reply_markup` attached to `msg` via `attach_markup()`."""
+    return getattr(msg, _TELEPYRO_MARKUP_ATTR, None)
 
 
 def inline_markup(
@@ -1228,19 +1551,109 @@ def message(
     media: list | None = None,
     rtl: bool | None = None,
     skip_entity_detection: bool | None = None,
+    reply_markup=None,
 ) -> types.InputRichMessage:
     """Main rich message constructor: `message(para(...), divider(), buttons(...))`.
 
     Safely guards against non-block arguments: nested block-based
     `InputRichMessage`s are unwrapped, bare `str`/`RichText` are wrapped in
     `para()`, and lists of blocks (such as `tp.button_grid(...)`) are flattened.
+    Optionally accepts `reply_markup=` (attached via `attach_markup()`) for hybrid
+    messages carrying `user_id` profile / `requires_password` / `ReplyKeyboard` buttons.
     """
-    return types.InputRichMessage(
+    built = types.InputRichMessage(
         blocks=_normalize_message_blocks(blocks),
         media=media,
         is_rtl=rtl,
         skip_entity_detection=skip_entity_detection,
     )
+    if reply_markup is not None:
+        attach_markup(built, reply_markup)
+    return built
+
+
+def hybrid_message(
+    *items,
+    media: list | None = None,
+    rtl: bool | None = None,
+    skip_entity_detection: bool | None = None,
+    reply_markup=None,
+    prefer_rich_buttons: bool = False,
+) -> types.InputRichMessage:
+    """Build a hybrid `InputRichMessage` accepting mixed rich blocks AND classic
+    `InlineKeyboardButton` / `InlineKeyboardMarkup` / `ReplyKeyboardMarkup` objects.
+
+    Any `InlineKeyboardButton` rows (or native-only rows containing `user_id`,
+    `requires_password`, etc.) are cleanly attached as `reply_markup` so
+    `tp.send()` delivers BOTH the rich card and native inline keyboard together.
+    """
+    rich_blocks: list[types.InputRichBlock] = []
+    inline_rows: list[list[types.InlineKeyboardButton]] = []
+    explicit_reply_kb = None
+
+    def _collect(item) -> None:
+        nonlocal explicit_reply_kb
+        if isinstance(item, types.InputRichBlock):
+            rich_blocks.append(item)
+        elif isinstance(item, types.InputRichMessage):
+            if item.blocks:
+                for b in item.blocks:
+                    _collect(b)
+            attached = get_attached_markup(item)
+            if attached is not None:
+                _collect(attached)
+        elif isinstance(item, types.InlineKeyboardMarkup):
+            inline_rows.extend([to_inline_keyboard_button(b) for b in row] for row in item.inline_keyboard if row)
+        elif isinstance(item, (types.ReplyKeyboardMarkup, types.ReplyKeyboardRemove, types.ForceReply)):
+            explicit_reply_kb = item
+        elif isinstance(item, types.InlineKeyboardButton):
+            inline_rows.append([to_inline_keyboard_button(item)])
+        elif isinstance(item, (str, types.RichText)):
+            rich_blocks.append(para(item))
+        elif isinstance(item, types.RichMessageButton):
+            rich_blocks.append(buttons(item))
+        elif isinstance(item, (list, tuple)):
+            if not item:
+                return
+            if all(isinstance(x, (str, types.RichText)) for x in item):
+                rich_blocks.append(para(*item))
+            elif any(isinstance(x, (types.InlineKeyboardButton, types.RichMessageButton)) for x in item):
+                has_native = any(isinstance(x, types.InlineKeyboardButton) for x in item)
+                if has_native and not prefer_rich_buttons:
+                    inline_rows.append([to_inline_keyboard_button(x) for x in item])
+                elif prefer_rich_buttons:
+                    try:
+                        converted = [to_rich_button(x) for x in item]
+                        rich_blocks.extend(button_grid(converted, cols=8))
+                    except ValueError:
+                        inline_rows.append([to_inline_keyboard_button(x) for x in item])
+                else:
+                    rich_blocks.extend(button_grid([to_rich_button(x) for x in item], cols=8))
+            else:
+                for sub in item:
+                    _collect(sub)
+        else:
+            raise TypeError(f"Unsupported item inside hybrid_message(): {type(item).__name__}")
+
+    for entry in items:
+        _collect(entry)
+
+    if not rich_blocks:
+        rich_blocks = [para("Choose an option:")]
+
+    built = types.InputRichMessage(
+        blocks=rich_blocks,
+        media=media,
+        is_rtl=rtl,
+        skip_entity_detection=skip_entity_detection,
+    )
+    if reply_markup is not None:
+        attach_markup(built, reply_markup)
+    elif inline_rows:
+        attach_markup(built, types.InlineKeyboardMarkup(inline_rows))
+    elif explicit_reply_kb is not None:
+        attach_markup(built, explicit_reply_kb)
+    return built
 
 
 blocks_message = message

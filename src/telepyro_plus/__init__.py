@@ -19,6 +19,7 @@ from .builders import (
     anchor_target,
     animation_block,
     animation_media,
+    attach_markup,
     audio_block,
     audio_media,
     bank_card,
@@ -48,10 +49,13 @@ from .builders import (
     footer,
     footnote_link,
     footnote_ref,
+    from_inline_keyboard,
     game_btn,
+    get_attached_markup,
     hashtag,
     heading,
     html_message,
+    hybrid_message,
     inline_btn,
     inline_button,
     inline_markup,
@@ -72,6 +76,7 @@ from .builders import (
     named_media,
     ordered_list,
     para,
+    patch_kurigram,
     pay_btn,
     phone_number,
     photo_block,
@@ -85,6 +90,7 @@ from .builders import (
     slideshow,
     spoiler,
     strike,
+    style_keyboard,
     subscript,
     superscript,
     switch_inline_btn,
@@ -97,6 +103,8 @@ from .builders import (
     thinking,
     to_inline_keyboard,
     to_inline_keyboard_button,
+    to_rich_button,
+    to_rich_buttons,
     ton_address,
     underline,
     url_btn,
@@ -192,10 +200,14 @@ from .validate import (
     MAX_RICH_MESSAGE_CHARS,
     RichValidationError,
     check,
+    check_inline_keyboard,
     validate,
+    validate_inline_keyboard,
 )
 
-__version__ = "1.1.0"
+patch_kurigram()
+
+__version__ = "1.2.0"
 __author__ = "Kamal Kumar"
 __all__ = [
     # text formatting
@@ -210,7 +222,9 @@ __all__ = [
     "copy_btn", "disabled_btn", "buttons", "button_grid", "buttons_grid",
     "sanitize_button_text", "inline_btn", "user_profile_btn", "pay_btn",
     "game_btn", "to_inline_keyboard_button", "to_inline_keyboard",
-    "inline_markup", "reply_btn", "reply_keyboard",
+    "inline_markup", "to_rich_button", "from_inline_keyboard", "to_rich_buttons",
+    "style_keyboard", "attach_markup", "get_attached_markup", "reply_btn", "reply_keyboard",
+    "patch_kurigram",
     # media
     "photo_media", "video_media", "animation_media", "audio_media",
     "document_media", "voice_media", "caption", "named_media",
@@ -221,7 +235,7 @@ __all__ = [
     "table_cell", "table", "details", "blockquote", "expandable_quote",
     "pull_quote", "preformatted", "map_block", "math_block", "thinking",
     # message & inline builders
-    "message", "blocks_message", "html_message", "markdown_message",
+    "message", "blocks_message", "hybrid_message", "html_message", "markdown_message",
     "text", "text_message", "inline_rich_content", "inline_rich_article",
     # plain-text, entity, caption & HTML fallback rendering
     "TELEGRAM_MAX_TEXT_LENGTH", "TELEGRAM_MAX_CAPTION_LENGTH",
@@ -234,6 +248,7 @@ __all__ = [
     "DraftStream", "stream",
     # validation
     "MAX_RICH_MESSAGE_CHARS", "RichValidationError", "check", "validate",
+    "check_inline_keyboard", "validate_inline_keyboard",
     # UI helpers, router & inspection
     "CallbackEntry", "CallbackStore", "CallbackContext", "Router",
     "Paginator", "PollView", "ProgressCard", "from_rich_message", "preview",

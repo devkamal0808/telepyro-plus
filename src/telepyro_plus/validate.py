@@ -269,3 +269,104 @@ def validate(msg: "types.InputRichMessage", *, for_draft: bool = False) -> "type
     if errors:
         raise RichValidationError(errors)
     return msg
+
+
+def check_inline_keyboard(
+    markup: "types.InlineKeyboardMarkup",
+    *,
+    is_invoice: bool = False,
+    is_game: bool = False,
+) -> list[str]:
+    """Return validation errors for a classic `InlineKeyboardMarkup`."""
+    errors: list[str] = []
+    if not isinstance(markup, types.InlineKeyboardMarkup):
+        return [f"expected InlineKeyboardMarkup, got {type(markup).__name__}"]
+
+    rows = getattr(markup, "inline_keyboard", None) or []
+    if not rows:
+        errors.append("InlineKeyboardMarkup cannot be empty")
+        return errors
+
+    for r_idx, row in enumerate(rows):
+        if not row:
+            errors.append(f"inline_keyboard[{r_idx}]: button row cannot be empty")
+            continue
+        if len(row) > 8:
+            errors.append(f"inline_keyboard[{r_idx}]: button row holds 1-8 buttons, got {len(row)}")
+        for c_idx, b in enumerate(row):
+            path = f"inline_keyboard[{r_idx}][{c_idx}]"
+            if not isinstance(b, types.InlineKeyboardButton):
+                errors.append(f"{path}: expected InlineKeyboardButton, got {type(b).__name__}")
+                continue
+            if not (isinstance(b.text, str) and b.text):
+                errors.append(f"{path}.text: button label cannot be empty")
+            if b.style == enums.ButtonStyle.LINK:
+                errors.append(f"{path}: ButtonStyle.LINK is not supported on InlineKeyboardButton")
+            if b.icon_custom_emoji_id is not None and not str(b.icon_custom_emoji_id).isdigit():
+                errors.append(
+                    f"{path}.icon_custom_emoji_id: must be numeric digits, got {b.icon_custom_emoji_id!r}"
+                )
+
+            actions = [
+                name
+                for name, val in (
+                    ("url", b.url),
+                    ("callback_data", b.callback_data),
+                    ("web_app", b.web_app),
+                    ("login_url", b.login_url),
+                    ("user_id", b.user_id),
+                    ("switch_inline_query", b.switch_inline_query),
+                    ("switch_inline_query_current_chat", b.switch_inline_query_current_chat),
+                    ("switch_inline_query_chosen_chat", b.switch_inline_query_chosen_chat),
+                    ("copy_text", b.copy_text),
+                    ("callback_game", b.callback_game),
+                    ("pay", True if b.pay else None),
+                    ("disabled", b.disabled),
+                )
+                if val is not None
+            ]
+            if len(actions) != 1:
+                errors.append(f"{path}: exactly one button action must be set, got {actions or 'none'}")
+
+            if b.requires_password and b.callback_data is None:
+                errors.append(f"{path}: requires_password=True requires callback_data")
+
+            if b.callback_data is not None:
+                raw = b.callback_data.encode("utf-8") if isinstance(b.callback_data, str) else b.callback_data
+                if not (1 <= len(raw) <= 64):
+                    errors.append(f"{path}: callback_data must be 1-64 UTF-8 bytes, got {len(raw)}")
+
+            if b.copy_text is not None:
+                ctext = b.copy_text.text if hasattr(b.copy_text, "text") else str(b.copy_text)
+                if len(ctext) > 256:
+                    errors.append(f"{path}: copy_text exceeds 256 characters ({len(ctext)})")
+
+            if b.url is not None and not str(b.url).startswith(_VALID_URL_SCHEMES):
+                errors.append(f"{path}: url must start with http://, https://, or tg://, got {b.url!r}")
+
+            if b.pay:
+                if not is_invoice:
+                    errors.append(f"{path}: pay=True can only be used in Client.send_invoice()")
+                if (r_idx, c_idx) != (0, 0):
+                    errors.append(f"{path}: pay=True button must be the first button in the first row")
+
+            if b.callback_game is not None:
+                if not is_game:
+                    errors.append(f"{path}: callback_game can only be used in Client.send_game()")
+                if (r_idx, c_idx) != (0, 0):
+                    errors.append(f"{path}: callback_game button must be the first button in the first row")
+
+    return errors
+
+
+def validate_inline_keyboard(
+    markup: "types.InlineKeyboardMarkup",
+    *,
+    is_invoice: bool = False,
+    is_game: bool = False,
+) -> "types.InlineKeyboardMarkup":
+    """Validate `markup` and return it; raises `RichValidationError` on issues."""
+    errors = check_inline_keyboard(markup, is_invoice=is_invoice, is_game=is_game)
+    if errors:
+        raise RichValidationError(errors)
+    return markup

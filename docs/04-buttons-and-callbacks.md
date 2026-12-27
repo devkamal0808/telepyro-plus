@@ -83,18 +83,34 @@ grid_card = tp.message(
 
 Button labels automatically strip unsupported rich formatting (`bold`, `italic`, `code`, etc.) while keeping plain text, `tp.custom_emoji()`, and `tp.date_time()`.
 
-## Classic Inline & Reply Keyboards (`user_id`, `pay`, media messages)
+## Classic Inline & Reply Keyboards (`user_id`, `pay`, media messages, Hybrid Cards)
 
-Telegram's `RichMessageButton` protocol does not include `user_id` profile links, `pay=True`, `callback_game`, `requires_password`, or ReplyKeyboard requests — and `send_photo` / `send_document` / `send_video` / `copy_message` only take `InlineKeyboardMarkup`. Use `tp.inline_btn`, `tp.inline_markup`, `tp.to_inline_keyboard`, or `tp.reply_btn` / `tp.reply_keyboard` when you need those (all colored styles work and `Style.LINK` auto-degrades safely to `Style.DEFAULT`):
+Telegram's `RichMessageButton` protocol does not include `user_id` profile links, `pay=True`, `callback_game`, `requires_password`, or ReplyKeyboard requests — and `send_photo` / `send_document` / `send_video` / `copy_message` only take `InlineKeyboardMarkup`. `TelePyro+` solves all of these cleanly (and auto-patches Kurigram's `InlineKeyboardButton.write()` via `patch_kurigram()` so `requires_password=True`, string `user_id`s, and unseen user fallbacks work reliably):
 
 ```python
-kb = tp.inline_markup(
-    [tp.user_profile_btn("👤 Open Profile", target_uid, style=tp.Style.PRIMARY)],
-    [tp.pay_btn("⭐ Pay 50 Stars"), tp.inline_btn("🔒 Confirm", "del", requires_password=True, style=tp.Style.DANGER)],
+# Hybrid Rich Card + Native InlineKeyboardButton row attached seamlessly:
+hybrid_card = tp.card(
+    "Student Profile",
+    blocks=[tp.kv_table({"Tier": "Pro"}, code_values=True)],
+    buttons_rows=[
+        tp.buttons(tp.btn("Refresh", "refresh")),
+        [
+            tp.user_profile_btn("👤 Open Profile", target_uid, style=tp.Style.PRIMARY),
+            tp.inline_btn("🔒 Confirm", "del", requires_password=True, style=tp.Style.DANGER),
+        ],
+    ],
 )
-await tp.send_photo(client, chat_id, "banner.jpg", tp.text("Checkout ready!"), reply_markup=kb)
+await tp.send(client, chat_id, hybrid_card)
 
-# Or convert an existing Rich Message (or edit only its buttons):
+# Or use tp.hybrid_message(), tp.from_inline_keyboard(), and tp.style_keyboard():
+rich_rows = tp.from_inline_keyboard(existing_kb)  # converts InlineKeyboardMarkup -> tp.buttons(...)
+soft_kb = tp.style_keyboard(existing_kb, semantic=True, single_primary=True)
+
+# Note: pay_btn() (pay=True) must ONLY be first button in row 0 of Client.send_invoice():
+invoice_kb = tp.inline_markup([tp.pay_btn("⭐ Pay 50 Stars")])
+tp.validate_inline_keyboard(invoice_kb, is_invoice=True)
+
+# Update only buttons on any existing message:
 await tp.edit_markup(callback_query, tp.buttons(tp.btn("Done", "ok", style=tp.Style.SUCCESS)))
 ```
 

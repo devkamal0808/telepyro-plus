@@ -4,12 +4,12 @@
 
 **Modern, ergonomic Telegram Bot API 10.1+ Rich Messages, colored Keyboards, streaming drafts, stateful routing, and broadcast engine for Kurigram / Pyrogram.**
 
-[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/devkamal0808/telepyro-plus)
+[![Version](https://img.shields.io/badge/version-1.2.0-blue.svg)](https://github.com/devkamal0808/telepyro-plus)
 [![Tests](https://github.com/devkamal0808/telepyro-plus/actions/workflows/tests.yml/badge.svg)](https://github.com/devkamal0808/telepyro-plus/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Kurigram](https://img.shields.io/badge/Kurigram-2.2.26%2B-2CA5E0.svg)](https://github.com/kurimuzon/kurigram)
+[![Kurigram](https://img.shields.io/badge/Kurigram-2.2.26%2B-2CA5E0.svg)](https://github.com/kurigram-org/kurigram)
 [![Bot API](https://img.shields.io/badge/Telegram%20Bot%20API-10.1%2B-26A5E4.svg)](https://core.telegram.org/bots/api)
-[![Exports](https://img.shields.io/badge/public%20exports-172-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-172-exports)
+[![Exports](https://img.shields.io/badge/public%20exports-182-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-182-exports)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 [Installation](#installation) • [Why TelePyro+](#why-telepyro) • [Quick Start](#quick-start) • [Key Capabilities](#key-capabilities) • [Architecture](#module-architecture) • [Documentation](#documentation)
@@ -28,6 +28,7 @@ Raw Kurigram Rich Messages and colored keyboards come with subtle production tra
 
 | Production Footgun | How TelePyro+ Fixes It |
 | :--- | :--- |
+| **Kurigram `InlineKeyboardButton` quirks (`requires_password`, `user_id` str, `pay`)** | `patch_kurigram()` auto-fixes `requires_password` + unseen/string `user_id` fallback, `from_inline_keyboard()` converts bidirectionally, and `validate_inline_keyboard()` catches `pay=True` misuse before Telegram rejects it. |
 | **User accounts silently drop `InputRichMessage`** | Detects `is_bot_client()` and auto-compiles blocks into UTF-16 `MessageEntity` + classic `InlineKeyboardMarkup` (with optional `split_on_fallback=True`). |
 | **String `chat_id` (`"-100..."`) triggers `BOT_METHOD_INVALID`** | Auto-converts numeric chat ID strings to `int` everywhere while leaving `@usernames` untouched. |
 | **Bold/italic inside button labels crashes on Telegram** | `sanitize_button_text()` strips unsupported formatting automatically while preserving `custom_emoji()` and `date_time()`. |
@@ -92,21 +93,30 @@ tp.validate(card)  # catches Telegram limits & constraints before network I/O
 await tp.send(client, chat_id, card, message_thread_id=12)
 ```
 
-### 2. Native Colored Inline & Reply Keyboards + Media Delivery
+### 2. Hybrid Rich Card + Native `InlineKeyboardButton` (`user_id`, `2FA`, `style_keyboard`)
 
-Access features exclusive to classic `InlineKeyboardMarkup` (`user_id` profile buttons, `pay=True`, `callback_game`, `requires_password`, `icon_custom_emoji_id`) and media methods cleanly:
+Mix Rich Message cards (`callout`, `kv_table`, rich buttons) with classic `InlineKeyboardButton` rows (`user_id`, `requires_password=True`, `pay=True`, `icon_custom_emoji_id`) seamlessly — `patch_kurigram()` also fixes Kurigram's missing `requires_password` serialization and unseen/string `user_id` lookups automatically:
 
 ```python
-kb = tp.inline_markup(
-    [tp.user_profile_btn("👤 Open User Profile", target_user_id, style=tp.Style.PRIMARY)],
-    [tp.pay_btn("⭐ Pay 50 Stars"), tp.inline_btn("🔒 Confirm", "confirm_2fa", requires_password=True, style=tp.Style.DANGER)],
+# Seamless Hybrid Card: rich rows live inside the card, native rows attach below via reply_markup!
+profile_card = tp.card(
+    "Student Account",
+    blocks=[tp.kv_table({"Name": "Aarav", "Plan": "Pro"}, code_values=True)],
+    buttons_rows=[
+        tp.buttons(tp.btn("Refresh", "refresh", style=tp.Style.DEFAULT)),
+        [
+            tp.user_profile_btn("👤 Open Student Profile", target_user_id, style=tp.Style.PRIMARY),
+            tp.inline_btn("🔐 Confirm 2FA", "confirm_2fa", requires_password=True, style=tp.Style.DANGER),
+        ],
+    ],
 )
+await tp.send(client, chat_id, profile_card)
 
 # Pass an InputRichMessage directly as a photo/document/video caption (1024-char safe)
-await tp.send_photo(client, "-1001234567890", "banner.jpg", tp.text("Order summary:"), reply_markup=kb)
+await tp.send_photo(client, "-1001234567890", "banner.jpg", tp.text("Order summary:"), reply_markup=profile_card)
 
 # Update only buttons cleanly (Style.LINK -> Style.DEFAULT automatically)
-await tp.edit_markup(callback_query, tp.buttons(tp.btn("Completed", "done", style=tp.Style.SUCCESS)))
+await tp.edit_markup(callback_query, tp.style_keyboard(existing_kb, semantic=True, single_primary=True))
 ```
 
 ### 3. Stateful `Router` & SQLite `CallbackStore` (Bypass 64-Byte Limit)
@@ -156,7 +166,7 @@ await tp.send(client, admin_id, report.to_card())
 ## Key Capabilities
 
 - **All `27` Inline Rich Text Builders** — `bold`, `italic`, `underline`, `strike`, `spoiler`, `code`, `marked`, `subscript`, `superscript`, `link`, `user_mention`, `mention`, `custom_emoji`, `date_time`, `hashtag`, `bot_command`, `phone_number`, `email`, `cashtag`, `bank_card`, `ton_address`, `anchor_target`/`anchor_link`, `footnote_ref`/`footnote_link`, `math_inline`, `inline_button`.
-- **All `3` Telegram Button Systems** — Rich button rows (`btn`, `link_btn`, `url_btn`, `webapp_btn`, `login_btn`, `switch_inline*`, `copy_btn`, `disabled_btn`, `button_grid`), native colored `InlineKeyboardButton` (`user_profile_btn`, `pay_btn`, `game_btn`, `inline_markup`, `to_inline_keyboard`), and colored `ReplyKeyboardMarkup` (`reply_btn`, `reply_keyboard`).
+- **All `3` Telegram Button Systems + Hybrid Mode** — Rich button rows (`btn`, `link_btn`, `url_btn`, `webapp_btn`, `login_btn`, `switch_inline*`, `copy_btn`, `disabled_btn`, `button_grid`), native colored `InlineKeyboardButton` (`user_profile_btn`, `pay_btn`, `game_btn`, `inline_markup`, `to_inline_keyboard`, `from_inline_keyboard`, `style_keyboard`, `attach_markup`, `hybrid_message`, `patch_kurigram`, `validate_inline_keyboard`), and colored `ReplyKeyboardMarkup` (`reply_btn`, `reply_keyboard`).
 - **All `26` Rich Block Builders** — Paragraphs, headings (`1–6`), dividers, footers, photo/video/animation/audio/document/voice blocks, `collage`, `slideshow`, bullet/ordered/checklist lists, `table` (`colspan`/`rowspan`/striped/bordered), `details`, `blockquote`, `expandable_quote`, `pull_quote`, `preformatted`, `map_block`, `math_block`, and draft `thinking`.
 - **High-Level Components & `16` Typography Helpers** — `card`, `callout`, `kv_table`, `accordion`, `confirm_card`, `tab_bar`, `toggle_rows`, `bento_grid`, `comparison_table`, `patch_message`, plus `small_caps`, `badge`, `pill`, `price`, `kbd`, `secret`, `countdown`, `timestamp`, `mention_id`, `msg_link`, `breadcrumbs`, `rating`, `meter`, `timeline`, `tree`, `diff_block`.
 - **Stateful UI, Templates & Exporters** — `Paginator`, `ProgressCard`, `PollView`, `from_rich_message`, `preview`, JSON/dict `render_template()` / `from_dict()` / `to_dict()`, Bot API 10.1+ Rich HTML exporter `to_html()`, `to_caption()` (1024-char limit), and TTL self-destructing `send_temp()`.
@@ -167,7 +177,7 @@ await tp.send(client, admin_id, report.to_card())
 
 ```text
 src/telepyro_plus/
-├── __init__.py     # 172 curated top-level exports
+├── __init__.py     # 182 curated top-level exports + automatic patch_kurigram()
 ├── builders.py     # Rich text, button sanitizers, grids, keyboards, media, blocks & message guards
 ├── components.py   # High-level cards, callouts, tabs, toggles, bento grids & patch_message()
 ├── formatting.py   # 16 micro-typography & layout helpers (badges, timelines, trees, diffs)
@@ -199,7 +209,7 @@ src/telepyro_plus/
 pytest -v
 ```
 
-All `33` unit and Kurigram serialization tests live in [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py).
+All `36` unit and Kurigram serialization tests live in [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py).
 
 ---
 

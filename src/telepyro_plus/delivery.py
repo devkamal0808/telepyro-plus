@@ -14,9 +14,11 @@ from .builders import (
     details,
     divider,
     expandable_quote,
+    get_attached_markup,
     heading,
     message as build_message,
     para,
+    patch_kurigram,
     reply_keyboard,
     text as build_text,
     thinking,
@@ -56,6 +58,31 @@ async def get_effects(client) -> list[types.AvailableEffect]:
     return []
 
 
+def _merge_inline_markups(primary, secondary):
+    if primary is None:
+        return secondary
+    if secondary is None:
+        return primary
+    if isinstance(primary, types.InlineKeyboardMarkup) and isinstance(secondary, types.InlineKeyboardMarkup):
+        return types.InlineKeyboardMarkup([*primary.inline_keyboard, *secondary.inline_keyboard])
+    return secondary
+
+
+def _resolve_msg_markup(msg: "types.InputRichMessage", explicit_markup):
+    return explicit_markup if explicit_markup is not None else get_attached_markup(msg)
+
+
+def _assert_no_invoice_only_buttons(reply_markup) -> None:
+    if isinstance(reply_markup, types.InlineKeyboardMarkup):
+        for row in reply_markup.inline_keyboard:
+            for b in row:
+                if getattr(b, "pay", None):
+                    raise ValueError(
+                        "InlineKeyboardButton(pay=True) can only be used as the first button "
+                        "in the first row of Client.send_invoice(), not regular send/edit/media methods."
+                    )
+
+
 def _build_fallback_kwargs(
     msg: "types.InputRichMessage",
     *,
@@ -63,18 +90,25 @@ def _build_fallback_kwargs(
     reply_markup,
 ) -> tuple[str, dict[str, Any]]:
     """Prepare `(text, extra_kwargs)` for non-rich `send_message`/`edit_message_text`."""
+    resolved_markup = _resolve_msg_markup(msg, reply_markup)
     if fallback_text is not None:
-        return fallback_text, {"reply_markup": reply_markup}
+        return fallback_text, {"reply_markup": resolved_markup}
 
     if msg.markdown:
         return msg.markdown[:4096], {
             "parse_mode": enums.ParseMode.MARKDOWN,
-            "reply_markup": reply_markup,
+            "reply_markup": resolved_markup,
         }
 
-    compiled = flatten_to_entities(msg, include_buttons=(reply_markup is None))
+    if resolved_markup is None or isinstance(resolved_markup, types.InlineKeyboardMarkup):
+        compiled = flatten_to_entities(msg, include_buttons=True)
+        final_markup = _merge_inline_markups(compiled.reply_markup, resolved_markup)
+    else:
+        compiled = flatten_to_entities(msg, include_buttons=False)
+        final_markup = resolved_markup
+
     extra: dict[str, Any] = {
-        "reply_markup": reply_markup if reply_markup is not None else compiled.reply_markup,
+        "reply_markup": final_markup,
     }
     if compiled.entities:
         extra["entities"] = compiled.entities
@@ -99,7 +133,9 @@ def _coerce_reply_markup(reply_markup):
             tuple,
         ),
     ):
-        return to_inline_keyboard(reply_markup)
+        coerced = to_inline_keyboard(reply_markup)
+        _assert_no_invoice_only_buttons(coerced)
+        return coerced
     if isinstance(reply_markup, types.ReplyKeyboardMarkup):
         has_link = any(
             isinstance(cell, types.KeyboardButton) and cell.style == enums.ButtonStyle.LINK
@@ -159,9 +195,10 @@ async def send(
     Kurigram's `send_rich_message` does not support scheduled sends), and fixing
     numeric-string `chat_id`.
     """
+    patch_kurigram()
     cid = _safe_chat_id(chat_id)
     bot = is_bot if is_bot is not None else await is_bot_client(client)
-    safe_markup = _coerce_reply_markup(reply_markup)
+    safe_markup = _coerce_reply_markup(_resolve_msg_markup(msg, reply_markup))
     if bot and schedule_date is None:
         opts = _filter_supported_kwargs(
             client.send_rich_message,
@@ -187,8 +224,11 @@ async def send(
         chunks = split_fallback_text(raw_text)
         if len(chunks) > 1:
             last_sent = None
-            compiled_markup = flatten_to_entities(msg, include_buttons=(safe_markup is None)).reply_markup
-            final_markup = safe_markup if safe_markup is not None else compiled_markup
+            compiled_markup = flatten_to_entities(
+                msg,
+                include_buttons=(safe_markup is None or isinstance(safe_markup, types.InlineKeyboardMarkup)),
+            ).reply_markup
+            final_markup = _merge_inline_markups(compiled_markup, safe_markup)
             for idx, chunk in enumerate(chunks):
                 chunk_kw = _filter_supported_kwargs(
                     client.send_message,
@@ -281,9 +321,10 @@ async def edit(
     Supports both `edit(client, chat_id, message_id, msg)` and shorthand
     `edit(callback_query, msg)` / `edit(sent_message, msg)`.
     """
+    patch_kurigram()
     client, cid, mid, rich_msg = _resolve_edit_target(client_or_target, chat_id_or_msg, message_id, msg)
     bot = is_bot if is_bot is not None else await is_bot_client(client)
-    safe_markup = _coerce_reply_markup(reply_markup)
+    safe_markup = _coerce_reply_markup(_resolve_msg_markup(rich_msg, reply_markup))
 
     try:
         if bot:
@@ -360,9 +401,10 @@ async def reply(
     **extra_kw,
 ):
     """Reply to an incoming `Message`, using its own client automatically."""
+    patch_kurigram()
     client = message_obj._client
     bot = is_bot if is_bot is not None else await is_bot_client(client)
-    safe_markup = _coerce_reply_markup(reply_markup)
+    safe_markup = _coerce_reply_markup(_resolve_msg_markup(msg, reply_markup))
     if bot:
         opts = _filter_supported_kwargs(
             message_obj.reply_rich,
@@ -410,9 +452,10 @@ async def answer(
     **extra_kw,
 ):
     """Send in the same chat/topic/business connection without quoting `message_obj`."""
+    patch_kurigram()
     client = message_obj._client
     bot = is_bot if is_bot is not None else await is_bot_client(client)
-    safe_markup = _coerce_reply_markup(reply_markup)
+    safe_markup = _coerce_reply_markup(_resolve_msg_markup(msg, reply_markup))
     if bot and hasattr(message_obj, "answer_rich"):
         opts = _filter_supported_kwargs(
             message_obj.answer_rich,
@@ -517,8 +560,10 @@ async def edit_markup(
     an `InputRichMessage` (extracting its buttons), or `None` to remove buttons,
     and automatically converts `Style.LINK` -> `Style.DEFAULT`.
     """
+    patch_kurigram()
     client, cid, mid, payload = _resolve_markup_target(client_or_target, chat_id_or_markup, message_id, markup)
     inline_kb = to_inline_keyboard(payload) if payload is not None else None
+    _assert_no_invoice_only_buttons(inline_kb)
     kw: dict[str, Any] = {k: v for k, v in extra_kw.items() if v is not None}
     kw["reply_markup"] = inline_kb
     if schedule_date is not None:
@@ -556,6 +601,7 @@ def _prepare_media_call_kwargs(
     raw_kwargs: dict[str, Any] = {**extra_kw, **common_kwargs}
 
     if isinstance(caption_or_msg, types.InputRichMessage):
+        attached = get_attached_markup(caption_or_msg)
         explicit_markup_passed = reply_markup is not _UNSET and reply_markup is not None
         compiled = to_caption(
             caption_or_msg,
@@ -568,8 +614,13 @@ def _prepare_media_call_kwargs(
                     raw_kwargs["caption_entities"] = compiled.entities
                 elif parse_mode is None:
                     raw_kwargs["parse_mode"] = enums.ParseMode.DISABLED
-        if (reply_markup is _UNSET or reply_markup is None) and compiled.reply_markup is not None:
-            raw_kwargs["reply_markup"] = compiled.reply_markup
+        merged = (
+            _merge_inline_markups(compiled.reply_markup, attached)
+            if (include_rich_buttons and not explicit_markup_passed)
+            else None
+        )
+        if (reply_markup is _UNSET or reply_markup is None) and merged is not None:
+            raw_kwargs["reply_markup"] = merged
     elif caption_or_msg is not None and caption is None:
         raw_kwargs["caption"] = caption_or_msg
 
@@ -610,6 +661,7 @@ async def _send_media_common(
     common_kwargs: dict[str, Any],
     extra_kw: dict[str, Any],
 ):
+    patch_kurigram()
     cid = _safe_chat_id(chat_id)
     bot = is_bot if is_bot is not None else await is_bot_client(client)
     target_method = getattr(client, method_name)
@@ -848,6 +900,7 @@ async def copy_message(
     **extra_kw,
 ):
     """Copy a message with numeric-string peer safety and optional TelePyro+ caption/buttons."""
+    patch_kurigram()
     cid = _safe_chat_id(chat_id)
     src_cid = _safe_chat_id(from_chat_id)
     bot = is_bot if is_bot is not None else await is_bot_client(client)

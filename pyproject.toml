@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "telepyro-plus"
-version = "1.1.0"
+version = "1.2.0"
 description = "TelePyro+ (telepyro-plus) — a complete, easy-to-call wrapper for Kurigram/Pyrogram Rich Messages (Bot API 10.1+), native colored Inline & Reply keyboards, streaming drafts, UI components, and safe bot/user-account fallback."
 readme = "README.md"
 requires-python = ">=3.10"

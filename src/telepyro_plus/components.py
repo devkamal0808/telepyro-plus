@@ -9,6 +9,7 @@ from pyrogram import enums, types
 from .builders import (
     RichTextArg,
     Style,
+    attach_markup,
     blockquote,
     bold,
     btn,
@@ -19,12 +20,15 @@ from .builders import (
     divider,
     expandable_quote,
     footer,
+    get_attached_markup,
     heading,
     italic,
     message,
     para,
     table,
     table_cell,
+    to_inline_keyboard,
+    to_inline_keyboard_button,
 )
 
 _CALLOUT_ICONS = {
@@ -134,23 +138,75 @@ def card(
     *,
     subtitle: RichTextArg | None = None,
     blocks: Sequence[types.InputRichBlock] = (),
-    buttons_rows: Sequence[types.InputRichBlockButtons] = (),
+    buttons_rows: Sequence[Any] = (),
     footer_text: RichTextArg | None = None,
     heading_size: int = 2,
     show_divider: bool = True,
     rtl: bool | None = None,
+    reply_markup=None,
 ) -> types.InputRichMessage:
-    """High-level structured card builder with consistent header/body/actions/footer."""
+    """High-level structured card builder with consistent header/body/actions/footer.
+
+    `buttons_rows` supports `tp.buttons(...)` rich rows as well as native
+    `InlineKeyboardButton` lists or `InlineKeyboardMarkup` (automatically attached
+    as `reply_markup` for seamless delivery via `tp.send()`).
+    """
     out: list[types.InputRichBlock] = [heading(title, size=heading_size)]
     if subtitle is not None:
         out.append(para(italic(subtitle) if isinstance(subtitle, str) else subtitle))
     if show_divider:
         out.append(divider())
     out.extend(blocks)
-    out.extend(buttons_rows)
+
+    rich_btn_rows: list[types.InputRichBlockButtons] = []
+    inline_rows: list[list[types.InlineKeyboardButton]] = []
+    extra_markup = None
+
+    if isinstance(buttons_rows, types.InlineKeyboardMarkup):
+        inline_rows.extend(
+            [to_inline_keyboard_button(b) for b in row]
+            for row in buttons_rows.inline_keyboard
+            if row
+        )
+    elif isinstance(buttons_rows, types.InputRichBlockButtons):
+        rich_btn_rows.append(buttons_rows)
+    else:
+        for row_item in buttons_rows:
+            if isinstance(row_item, types.InputRichBlockButtons):
+                rich_btn_rows.append(row_item)
+            elif isinstance(row_item, types.InlineKeyboardMarkup):
+                inline_rows.extend(
+                    [to_inline_keyboard_button(b) for b in row]
+                    for row in row_item.inline_keyboard
+                    if row
+                )
+            elif isinstance(row_item, (types.ReplyKeyboardMarkup, types.ReplyKeyboardRemove, types.ForceReply)):
+                extra_markup = row_item
+            elif isinstance(row_item, types.InlineKeyboardButton):
+                inline_rows.append([to_inline_keyboard_button(row_item)])
+            elif isinstance(row_item, types.RichMessageButton):
+                rich_btn_rows.append(buttons(row_item))
+            elif isinstance(row_item, (list, tuple)) and row_item:
+                if all(isinstance(x, types.RichMessageButton) for x in row_item):
+                    rich_btn_rows.extend(button_grid(row_item, cols=8))
+                elif any(isinstance(x, (types.InlineKeyboardButton, types.RichMessageButton)) for x in row_item):
+                    inline_rows.append([to_inline_keyboard_button(x) for x in row_item])
+                else:
+                    raise TypeError(f"Unsupported button row item in card(): {type(row_item[0]).__name__}")
+            elif row_item is not None:
+                raise TypeError(f"Unsupported entry in card(buttons_rows=...): {type(row_item).__name__}")
+
+    out.extend(rich_btn_rows)
     if footer_text is not None:
         out.append(footer(italic(footer_text) if isinstance(footer_text, str) else footer_text))
-    return message(*out, rtl=rtl)
+
+    final_markup = reply_markup
+    if final_markup is None:
+        if inline_rows:
+            final_markup = types.InlineKeyboardMarkup(inline_rows)
+        elif extra_markup is not None:
+            final_markup = extra_markup
+    return message(*out, rtl=rtl, reply_markup=final_markup)
 
 
 def confirm_card(
@@ -320,6 +376,9 @@ def comparison_table(
     return table([header_row, *body_rows], bordered=bordered, striped=striped, compact=compact, cap=cap)
 
 
+_UNSET_PATCH = object()
+
+
 def patch_message(
     msg: "types.InputRichMessage",
     *,
@@ -327,6 +386,7 @@ def patch_message(
     append: Sequence[types.InputRichBlock] = (),
     replace_buttons: Sequence[types.InputRichBlockButtons] | None = None,
     footer_text: RichTextArg | None = None,
+    reply_markup: Any = _UNSET_PATCH,
 ) -> types.InputRichMessage:
     """Return a modified copy of a block-based `InputRichMessage`."""
     if not msg.blocks:
@@ -344,9 +404,11 @@ def patch_message(
     if footer_text is not None:
         updated.append(footer(italic(footer_text) if isinstance(footer_text, str) else footer_text))
 
+    final_markup = get_attached_markup(msg) if reply_markup is _UNSET_PATCH else reply_markup
     return message(
         *updated,
         media=msg.media,
         rtl=msg.is_rtl,
         skip_entity_detection=msg.skip_entity_detection,
+        reply_markup=final_markup,
     )
