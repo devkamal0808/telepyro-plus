@@ -88,15 +88,39 @@ Checklist, in order:
    exception before reaching your logic (which would also leave the
    button's loading spinner stuck).
 
-## `AssertionError` from `tp.buttons(...)`
+## `ValueError` from `tp.buttons(...)`
 
 ```
-AssertionError: a button row holds 1-8 buttons
+ValueError: a button row holds 1-8 buttons, got 9 (use tp.button_grid() to split across multiple rows)
 ```
 
-**Cause:** you called `tp.buttons()` with zero buttons, or more than 8.
-Telegram itself limits a single button row; split extra buttons across
-multiple `tp.buttons(...)` rows inside the same `tp.message(...)` instead.
+**Cause:** you called `tp.buttons()` with zero buttons, more than 8 buttons,
+or an invalid `align=` value. Telegram limits a single row to 1–8 buttons —
+split longer button lists automatically with `tp.button_grid(btns, cols=2)`:
+
+```python
+rows = tp.button_grid([tp.btn(f"#{i}", f"opt_{i}") for i in range(1, 10)], cols=3)
+```
+
+## `ButtonStyle.LINK` crashes `InlineKeyboardButton` or `KeyboardButton`
+
+**Cause:** Telegram only supports `Style.LINK` on `RichMessageButton` callback
+buttons (`tp.link_btn(...)`). Passing `Style.LINK` directly to raw kurigram
+`InlineKeyboardButton` / `KeyboardButton` raises `ValueError`.
+
+**Fix:** use `tp.url_btn()` (defaults to `Style.DEFAULT`), `tp.inline_btn()`,
+`tp.inline_markup()`, `tp.to_inline_keyboard()`, or `tp.reply_keyboard()` —
+TelePyro+ automatically converts `Style.LINK` to `Style.DEFAULT` when building
+or converting classic inline/reply keyboards.
+
+## `TypeError: InputRichMessage.write() got an unexpected keyword argument 'photos'`
+
+**Cause:** an `InputRichMessage` (such as `tp.text(...)` or `tp.html_message(...)`)
+was placed raw inside `types.InputRichMessage(blocks=[...])`.
+
+**Fix:** always construct cards via `tp.message(...)` (which automatically unwraps
+nested block messages, wraps bare text in `tp.para()`, and catches invalid inputs),
+and run `tp.validate(msg)` before sending.
 
 ## `ValueError: You must provide either blocks, markdown or html in the rich message`
 
