@@ -152,6 +152,7 @@ async def send(
     suggested_post_parameters=None,
     schedule_date=None,
     split_on_fallback: bool = False,
+    **extra_kw,
 ):
     """Send a rich message, degrading cleanly to entity-formatted text + inline
     buttons when `client` is a user account (or when `schedule_date` is set, since
@@ -165,6 +166,7 @@ async def send(
         opts = _filter_supported_kwargs(
             client.send_rich_message,
             {
+                **extra_kw,
                 "reply_markup": safe_markup,
                 "disable_notification": disable_notification,
                 "reply_parameters": reply_parameters,
@@ -191,6 +193,7 @@ async def send(
                 chunk_kw = _filter_supported_kwargs(
                     client.send_message,
                     {
+                        **extra_kw,
                         "parse_mode": enums.ParseMode.MARKDOWN if msg.markdown else enums.ParseMode.DISABLED,
                         "reply_markup": final_markup if idx == len(chunks) - 1 else None,
                         "disable_notification": disable_notification,
@@ -213,6 +216,7 @@ async def send(
     opts = _filter_supported_kwargs(
         client.send_message,
         {
+            **extra_kw,
             **fb_extra,
             "disable_notification": disable_notification,
             "reply_parameters": reply_parameters,
@@ -270,6 +274,7 @@ async def edit(
     show_caption_above_media: bool | None = None,
     disable_web_page_preview: bool | None = None,
     suppress_not_modified: bool = False,
+    **extra_kw,
 ):
     """Edit an existing message in place.
 
@@ -285,6 +290,7 @@ async def edit(
             opts = _filter_supported_kwargs(
                 client.edit_message_text,
                 {
+                    **extra_kw,
                     "reply_markup": safe_markup,
                     "link_preview_options": link_preview_options,
                     "schedule_date": schedule_date,
@@ -299,6 +305,7 @@ async def edit(
         opts = _filter_supported_kwargs(
             client.edit_message_text,
             {
+                **extra_kw,
                 **fb_extra,
                 "link_preview_options": link_preview_options,
                 "schedule_date": schedule_date,
@@ -350,15 +357,18 @@ async def reply(
     allow_paid_broadcast: bool | None = None,
     effect_id: int | None = None,
     suggested_post_parameters=None,
+    **extra_kw,
 ):
     """Reply to an incoming `Message`, using its own client automatically."""
     client = message_obj._client
     bot = is_bot if is_bot is not None else await is_bot_client(client)
+    safe_markup = _coerce_reply_markup(reply_markup)
     if bot:
         opts = _filter_supported_kwargs(
             message_obj.reply_rich,
             {
-                "reply_markup": reply_markup,
+                **extra_kw,
+                "reply_markup": safe_markup,
                 "disable_notification": disable_notification,
                 "protect_content": protect_content,
                 "allow_paid_broadcast": allow_paid_broadcast,
@@ -368,10 +378,11 @@ async def reply(
         )
         return await message_obj.reply_rich(rich_message=msg, **opts)
 
-    text_out, fb_extra = _build_fallback_kwargs(msg, fallback_text=fallback_text, reply_markup=reply_markup)
+    text_out, fb_extra = _build_fallback_kwargs(msg, fallback_text=fallback_text, reply_markup=safe_markup)
     opts = _filter_supported_kwargs(
         message_obj.reply_text,
         {
+            **extra_kw,
             **fb_extra,
             "disable_notification": disable_notification,
             "protect_content": protect_content,
@@ -396,15 +407,18 @@ async def answer(
     effect_id: int | None = None,
     reply_parameters=None,
     suggested_post_parameters=None,
+    **extra_kw,
 ):
     """Send in the same chat/topic/business connection without quoting `message_obj`."""
     client = message_obj._client
     bot = is_bot if is_bot is not None else await is_bot_client(client)
+    safe_markup = _coerce_reply_markup(reply_markup)
     if bot and hasattr(message_obj, "answer_rich"):
         opts = _filter_supported_kwargs(
             message_obj.answer_rich,
             {
-                "reply_markup": reply_markup,
+                **extra_kw,
+                "reply_markup": safe_markup,
                 "disable_notification": disable_notification,
                 "protect_content": protect_content,
                 "allow_paid_broadcast": allow_paid_broadcast,
@@ -415,22 +429,26 @@ async def answer(
         )
         return await message_obj.answer_rich(rich_message=msg, **opts)
 
+    fallback_opts = {
+        "message_thread_id": getattr(message_obj, "message_thread_id", None),
+        "direct_messages_topic_id": getattr(message_obj, "direct_messages_topic_id", None),
+        "business_connection_id": getattr(message_obj, "business_connection_id", None),
+        **extra_kw,
+    }
     return await send(
         client,
         message_obj.chat.id,
         msg,
         fallback_text=fallback_text,
         is_bot=bot,
-        reply_markup=reply_markup,
+        reply_markup=safe_markup,
         disable_notification=disable_notification,
         reply_parameters=reply_parameters,
         effect_id=effect_id,
-        message_thread_id=getattr(message_obj, "message_thread_id", None),
-        direct_messages_topic_id=getattr(message_obj, "direct_messages_topic_id", None),
         protect_content=protect_content,
-        business_connection_id=getattr(message_obj, "business_connection_id", None),
         allow_paid_broadcast=allow_paid_broadcast,
         suggested_post_parameters=suggested_post_parameters,
+        **fallback_opts,
     )
 
 
@@ -491,6 +509,7 @@ async def edit_markup(
     *,
     schedule_date=None,
     suppress_not_modified: bool = True,
+    **extra_kw,
 ):
     """Update only a message's inline keyboard (`edit_message_reply_markup`).
 
@@ -500,7 +519,8 @@ async def edit_markup(
     """
     client, cid, mid, payload = _resolve_markup_target(client_or_target, chat_id_or_markup, message_id, markup)
     inline_kb = to_inline_keyboard(payload) if payload is not None else None
-    kw: dict[str, Any] = {"reply_markup": inline_kb}
+    kw: dict[str, Any] = {k: v for k, v in extra_kw.items() if v is not None}
+    kw["reply_markup"] = inline_kb
     if schedule_date is not None:
         kw["schedule_date"] = schedule_date
 
