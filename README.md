@@ -56,7 +56,7 @@ pip install -e ".[dev]"
 
 **Requirements:**
 - Python `3.10+`
-- [Kurigram](https://github.com/kurimuzon/kurigram) `2.2.26+` *(the actively maintained Pyrogram fork with Rich Messages and `KeyboardButtonStyle` support)*
+- [Kurigram](https://github.com/kurigram-org/kurigram) `2.2.26+` *(the actively maintained Pyrogram fork with Rich Messages and `KeyboardButtonStyle` support)*
 
 ---
 
