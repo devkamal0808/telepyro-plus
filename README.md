@@ -1,142 +1,208 @@
+<div align="center">
+
 # TelePyro+
 
-A complete, easy-to-call wrapper around [kurigram](https://github.com/kurimuzon/kurigram)'s
-**Rich Messages** (Telegram Bot API 10.1+ `InputRichMessage` / `InputRichBlock*` /
-`RichText*`, plus `Client.send_rich_message`, `Client.send_rich_message_draft`,
-`Message.edit_text(rich_message=...)`, `Message.reply_rich`, and `Message.answer_rich`).
+**Modern, ergonomic Telegram Bot API 10.1+ Rich Messages, colored Keyboards, streaming drafts, stateful routing, and broadcast engine for Kurigram / Pyrogram.**
 
-Every block type, every text style, every button type — one flat, documented
-function per thing, plus a safe `send()` / `edit()` / `safe_edit()` /
-`reply()` / `answer()` / `stream()` call surface that handles real
-Telegram/kurigram footguns automatically.
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/devkamal0808/telepyro-plus)
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
+[![Kurigram](https://img.shields.io/badge/Kurigram-2.2.26%2B-2CA5E0.svg)](https://github.com/kurimuzon/kurigram)
+[![Bot API](https://img.shields.io/badge/Telegram%20Bot%20API-10.1%2B-26A5E4.svg)](https://core.telegram.org/bots/api)
+[![Exports](https://img.shields.io/badge/public%20exports-172-success.svg)](TELEPYRO_PLUS_FULL_MANUAL.md#16-complete-alphabetical-export-index-172-exports)
+[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+[Installation](#installation) • [Why TelePyro+](#why-telepyro) • [Quick Start](#quick-start) • [Key Capabilities](#key-capabilities) • [Architecture](#module-architecture) • [Documentation](#documentation)
+
+</div>
+
+---
+
+**TelePyro+** (`telepyro-plus`, imported as `telepyro_plus`) turns Telegram's deeply nested `InputRichMessage`, `InputRichBlock*`, `RichText*`, and `KeyboardButtonStyle` constructors into a flat, strongly typed Python API — complete with automatic **bot vs. user-account fallback**, **UTF-16 entity compilation**, **media & schedule-safe delivery**, **SQLite callback routing**, **live AI draft streaming**, and **rate-limited broadcasting**.
+
+---
+
+## Why TelePyro+
+
+Raw Kurigram Rich Messages and colored keyboards come with subtle production traps that fail silently or crash at runtime. TelePyro+ handles every one of them automatically:
+
+| Production Footgun | How TelePyro+ Fixes It |
+| :--- | :--- |
+| **User accounts silently drop `InputRichMessage`** | Detects `is_bot_client()` and auto-compiles blocks into UTF-16 `MessageEntity` + classic `InlineKeyboardMarkup` (with optional `split_on_fallback=True`). |
+| **String `chat_id` (`"-100..."`) triggers `BOT_METHOD_INVALID`** | Auto-converts numeric chat ID strings to `int` everywhere while leaving `@usernames` untouched. |
+| **Bold/italic inside button labels crashes on Telegram** | `sanitize_button_text()` strips unsupported formatting automatically while preserving `custom_emoji()` and `date_time()`. |
+| **`Style.LINK` crashes `InlineKeyboardButton` / `KeyboardButton`** | `url_btn()` defaults to `Style.DEFAULT`, and `inline_markup()` / `to_inline_keyboard()` / `reply_keyboard()` coerce `Style.LINK` safely. |
+| **Nested `InputRichMessage` inside `message(*blocks)` fails `.write()`** | `message()` unwraps nested block messages, wraps bare `str`/`RichText` in `para()`, flattens `button_grid()`, and raises clear `TypeError`s. |
+| **`send_rich_message` lacks `schedule_date` & media methods** | `send(..., schedule_date=...)` auto-routes with compiled entities + styled markup; `send_photo()`, `send_document()`, `send_video()`, `copy_message()`, and `edit_markup()` support rich cards natively. |
+
+---
+
+## Installation
+
+Install directly from GitHub:
 
 ```bash
-pip install telepyro-plus
-# or directly from GitHub:
 pip install git+https://github.com/devkamal0808/telepyro-plus.git
 ```
 
-📖 **Full documentation: [docs/README.md](docs/README.md)** — installation,
-every text style, every block type, a complete buttons-and-callbacks guide
-(where to pass `callback_data`, how to catch a tap, how to edit the message
-afterwards), the full `send()`/`edit()`/`reply()`/`stream()` reference, a runnable
-full bot example, the [complete developer manual](TELEPYRO_PLUS_FULL_MANUAL.md),
-and a troubleshooting page for real errors.
+Or via `pip` (when published) / editable local development install:
 
-## Why
+```bash
+pip install telepyro-plus
 
-Rich Messages are powerful but the raw API is deep (~50 constructor types)
-and has two sharp edges that fail silently in production:
+# Local editable install with pytest
+pip install -e ".[dev]"
+```
 
-1. **Rich Messages only render for bot accounts.** Send `rich_message=...`
-   from a real user/userbot client (a logged-in session, not a bot token)
-   and Telegram silently drops or rejects it — no visible error, your
-   progress bar / status card just stops updating.
-2. **A numeric-string `chat_id` looks like a phone number to kurigram.**
-   `Client.resolve_peer()` strips `+()-` and whitespace from any string
-   `chat_id`; if what's left is all digits, it assumes it's a phone number
-   and calls `contacts.ResolvePhone` — a method **bot accounts cannot call
-   at all** (`[400 BOT_METHOD_INVALID]`), and which fails with
-   `PHONE_NOT_OCCUPIED` for user accounts too unless that string happens to
-   be someone's real registered phone number.
+**Requirements:**
+- Python `3.9+`
+- [Kurigram](https://github.com/kurimuzon/kurigram) `2.2.26+` *(the actively maintained Pyrogram fork with Rich Messages and `KeyboardButtonStyle` support)*
 
-`telepyro_plus.send()` / `.edit()` / `.reply()` / `.answer()` check `client.me.is_bot`
-and auto-degrade to entity-native `MessageEntity` formatting + classic
-`InlineKeyboardMarkup` for user-account senders, and auto-int-ify any
-numeric-string `chat_id` before it reaches kurigram (`@usernames` pass through
-untouched).
+---
 
-## Quick start
+## Quick Start
+
+### 1. Rich Cards, Tables & Auto-Chunked Button Grids
 
 ```python
 import telepyro_plus as tp
 
-# simplest possible call — one line, works from a bot OR a user client:
-await tp.quick(client, chat_id, "Processing your request...")
-
-# a structured card with formatting + buttons:
-card = tp.message(
-    tp.para("Hello ", tp.bold(name), "! Choose a plan:"),
-    tp.divider(),
-    tp.para("● ", tp.bold("Day Plan"), " — ₹20 (24 hours)"),
-    tp.buttons(
-        tp.btn("Day Plan ₹20", "pay_day"),
-        tp.url_btn("Learn more", "https://example.com"),
+card = tp.card(
+    "Server Telemetry",
+    subtitle="Production Cluster • v1.1.0",
+    blocks=[
+        tp.callout("All workers and queues are healthy.", title="Status", kind="success"),
+        tp.kv_table({"Uptime": "99.98%", "Latency": "32ms", "Workers": "16"}, code_values=True),
+        *tp.accordion([("Deployment Notes", "Zero-downtime rollout enabled.")], open_first=True),
+    ],
+    buttons_rows=tp.button_grid(
+        [
+            tp.btn("Refresh", "refresh", style=tp.Style.PRIMARY),
+            tp.btn("Metrics", "metrics", style=tp.Style.SUCCESS),
+            tp.link_btn("Logs", "logs"),
+            tp.url_btn("Docs", "https://github.com/devkamal0808/telepyro-plus"),
+        ],
+        cols=2,
+        align="center",
     ),
+    footer_text="Powered by TelePyro+",
 )
-sent = await tp.send(client, chat_id, card)
-...
-await tp.edit(client, chat_id, sent.id, tp.text("Payment confirmed."))
 
-# replying directly to an incoming message (uses its own client):
-await tp.reply(message, card)
+tp.validate(card)  # catches Telegram limits & constraints before network I/O
+await tp.send(client, chat_id, card, message_thread_id=12)
 ```
 
-Every builder returns a plain kurigram object — you can always drop down to
-raw `types.InputRichMessage(...)` etc. for anything this library doesn't
-wrap yet. TelePyro+ objects and raw kurigram objects mix freely; nothing here
-subclasses kurigram, it only constructs.
+### 2. Native Colored Inline & Reply Keyboards + Media Delivery
 
-## What's covered
+Access features exclusive to classic `InlineKeyboardMarkup` (`user_id` profile buttons, `pay=True`, `callback_game`, `requires_password`, `icon_custom_emoji_id`) and media methods cleanly:
 
-**Text formatting** — `bold`, `italic`, `underline`, `strike`, `spoiler`,
-`code`, `link`, `user_mention`, `mention`, `custom_emoji`, `hashtag`,
-`bot_command`, `phone_number`, `email`, `cashtag`, `bank_card`, `ton_address`,
-`date_time`, `subscript`, `superscript`, `anchor_target`, `anchor_link`,
-`footnote_ref`, `footnote_link`, `marked`, `math_inline`, `inline_button`.
+```python
+kb = tp.inline_markup(
+    [tp.user_profile_btn("👤 Open User Profile", target_user_id, style=tp.Style.PRIMARY)],
+    [tp.pay_btn("⭐ Pay 50 Stars"), tp.inline_btn("🔒 Confirm", "confirm_2fa", requires_password=True, style=tp.Style.DANGER)],
+)
 
-**Buttons** — `btn` (callback), `link_btn` (`Style.LINK` callback), `url_btn`,
-`webapp_btn`, `login_btn`, `switch_inline_btn`, `switch_inline_here_btn`,
-`switch_inline_chosen_btn`, `copy_btn`, `disabled_btn`, plus `buttons(...)`
-to lay out a row and `Style` (`DEFAULT` / `PRIMARY` / `DANGER` / `SUCCESS` / `LINK`).
+# Pass an InputRichMessage directly as a photo/document/video caption (1024-char safe)
+await tp.send_photo(client, "-1001234567890", "banner.jpg", tp.text("Order summary:"), reply_markup=kb)
 
-**Blocks** — `para`, `heading`, `divider`, `footer`, `anchor_block`,
-`photo_block`, `video_block`, `animation_block`, `audio_block`,
-`document_block`, `voice_block` (with matching `*_media` input helpers and
-`caption(...)`), `collage`, `slideshow`, `list_item` / `bullet_list` /
-`ordered_list`, `table_cell` / `table`, `details`, `blockquote`,
-`expandable_quote`, `pull_quote`, `preformatted`, `map_block`,
-`math_block`, `thinking`.
+# Update only buttons cleanly (Style.LINK -> Style.DEFAULT automatically)
+await tp.edit_markup(callback_query, tp.buttons(tp.btn("Completed", "done", style=tp.Style.SUCCESS)))
+```
 
-**Message assembly & inline results** — `message(*blocks)` (the main entry
-point), `html_message`, `markdown_message` (both supporting
-`media=[named_media(...)]`), `text(...)`, `inline_rich_content`,
-`inline_rich_article`.
+### 3. Stateful `Router` & SQLite `CallbackStore` (Bypass 64-Byte Limit)
 
-**Safe send, streaming, ephemeral & validation** — `send` (with `split_on_fallback=True`),
-`send_temp` (auto-expiring cards), `edit` (accepts `(client, chat_id, msg_id, msg)`
-or `(callback_query, msg)`), `safe_edit`, `reply`, `answer`, `quick`,
-`quick_edit`, `stream` (`DraftStream`), `is_bot_client`, `validate` / `check`,
-`MAX_RICH_MESSAGE_CHARS`, `flatten_message`, `flatten_to_entities`,
-`split_fallback_text`, and `to_html`.
+```python
+from pyrogram import filters
+import telepyro_plus as tp
 
-**Stateful UI, routing & templates** — `CallbackStore` (in-memory or SQLite),
-`Router` (`@router.action` with owner lock & cooldown), `Paginator`,
-`PollView`, `ProgressCard`, `preview`, `from_rich_message`, `patch_message`,
-`get_effects`, `from_dict`, `to_dict`, `render_template`, plus composable UI
-helpers `card`, `callout`, `kv_table`, `bento_grid`, `comparison_table`,
-`accordion`, `confirm_card`, `toggle_rows` (`ToggleOption`), and `tab_bar`
-(`TabItem`).
+store = tp.CallbackStore(db_path="callbacks.db")  # persists across restarts
+router = tp.Router(store=store)
 
-**Typography & smart formatting** — `small_caps`, `badge`, `pill`, `price`,
-`kbd`, `secret`, `countdown`, `timestamp`, `mention_id`, `msg_link`,
-`breadcrumbs`, `rating`, `meter`, `timeline`, `tree`, and `diff_block`.
+@router.action("delete_item", owner_only=True, cooldown=1.5, auto_answer=True)
+async def on_delete(ctx: tp.CallbackContext):
+    await tp.safe_edit(ctx.query, tp.text(f"Deleted item #{ctx.data['item_id']}"))
 
-**Broadcasting & effects** — `broadcast`, `Broadcaster`, `BroadcastReport`
-(`.to_csv()`, `.to_json()`, `.to_document()`, `dry_run=True`),
-`pick_effect` (🎉 celebration animations), `promo_card`, `release_card`,
-`alert_card`, and `digest_card`.
+@app.on_message(filters.command("item"))
+async def show_item(client, message):
+    msg = tp.message(
+        tp.para("Manage item ", tp.code("#42")),
+        tp.buttons(router.btn("🗑 Delete", "delete_item", {"item_id": 42}, owner_id=message.from_user.id, style=tp.Style.DANGER)),
+    )
+    await tp.reply(message, msg)
 
-## Requirements
+router.attach(app)
+```
 
-- Python 3.9+
-- [Kurigram](https://pypi.org/project/Kurigram/) 2.2.26+ (the actively
-  maintained Pyrogram fork with Rich Messages support — still `import pyrogram`)
+### 4. Live AI Streaming Drafts & Batch Broadcasting
 
-## License
+```python
+from datetime import timedelta
 
-MIT — see [LICENSE](LICENSE).
+# Stream reasoning + response tokens live, collapsing thinking on finalize
+async with tp.stream(client, chat_id, can_stop=True, keep_thinking="details") as s:
+    await s.think("Inspecting logs and telemetry...")
+    await s.append("Root cause identified. ")
+    await s.append("Patch deployed cleanly.")
 
-## Author
+# Rate-limited broadcast with message effects, FloodWait retries, & CSV export
+effect = await tp.pick_effect(client, "🎉")
+promo = tp.promo_card("Pro Upgrade", "50% off today", new_price=199, old_price=399, ends_at=timedelta(hours=6), coupon="PRO50")
+report = await tp.broadcast(client, user_ids, promo, admin_chat_id=admin_id, effect_id=effect.id if effect else None)
+await tp.send(client, admin_id, report.to_card())
+```
 
-coded by **Kamal Kumar** — [github.com/devkamal0808](https://github.com/devkamal0808)
+---
+
+## Key Capabilities
+
+- **All `27` Inline Rich Text Builders** — `bold`, `italic`, `underline`, `strike`, `spoiler`, `code`, `marked`, `subscript`, `superscript`, `link`, `user_mention`, `mention`, `custom_emoji`, `date_time`, `hashtag`, `bot_command`, `phone_number`, `email`, `cashtag`, `bank_card`, `ton_address`, `anchor_target`/`anchor_link`, `footnote_ref`/`footnote_link`, `math_inline`, `inline_button`.
+- **All `3` Telegram Button Systems** — Rich button rows (`btn`, `link_btn`, `url_btn`, `webapp_btn`, `login_btn`, `switch_inline*`, `copy_btn`, `disabled_btn`, `button_grid`), native colored `InlineKeyboardButton` (`user_profile_btn`, `pay_btn`, `game_btn`, `inline_markup`, `to_inline_keyboard`), and colored `ReplyKeyboardMarkup` (`reply_btn`, `reply_keyboard`).
+- **All `26` Rich Block Builders** — Paragraphs, headings (`1–6`), dividers, footers, photo/video/animation/audio/document/voice blocks, `collage`, `slideshow`, bullet/ordered/checklist lists, `table` (`colspan`/`rowspan`/striped/bordered), `details`, `blockquote`, `expandable_quote`, `pull_quote`, `preformatted`, `map_block`, `math_block`, and draft `thinking`.
+- **High-Level Components & `16` Typography Helpers** — `card`, `callout`, `kv_table`, `accordion`, `confirm_card`, `tab_bar`, `toggle_rows`, `bento_grid`, `comparison_table`, `patch_message`, plus `small_caps`, `badge`, `pill`, `price`, `kbd`, `secret`, `countdown`, `timestamp`, `mention_id`, `msg_link`, `breadcrumbs`, `rating`, `meter`, `timeline`, `tree`, `diff_block`.
+- **Stateful UI, Templates & Exporters** — `Paginator`, `ProgressCard`, `PollView`, `from_rich_message`, `preview`, JSON/dict `render_template()` / `from_dict()` / `to_dict()`, Bot API 10.1+ Rich HTML exporter `to_html()`, `to_caption()` (1024-char limit), and TTL self-destructing `send_temp()`.
+
+---
+
+## Module Architecture
+
+```text
+src/telepyro_plus/
+├── __init__.py     # 172 curated top-level exports
+├── builders.py     # Rich text, button sanitizers, grids, keyboards, media, blocks & message guards
+├── components.py   # High-level cards, callouts, tabs, toggles, bento grids & patch_message()
+├── formatting.py   # 16 micro-typography & layout helpers (badges, timelines, trees, diffs)
+├── ui.py           # CallbackStore (SQLite), Paginator, ProgressCard, PollView & cloning
+├── router.py       # Decorator CallbackQuery router with owner lock & cooldown throttling
+├── delivery.py     # send/edit/reply/answer, schedule_date, media wrappers, edit_markup & stream()
+├── fallback.py     # UTF-16 MessageEntity compiler, 1024-char to_caption(), splitter & to_html()
+├── broadcast.py    # promo/release/alert/digest presets, pick_effect(), Broadcaster & reports
+├── validate.py     # Pre-flight validation catching Telegram API & schema errors locally
+└── templates.py    # {{variable}} JSON/dict template engine & lossless dict roundtrip
+```
+
+---
+
+## Documentation
+
+- **[Complete Full Reference Manual](TELEPYRO_PLUS_FULL_MANUAL.md)** — Exhaustive API manual covering all `172` exports, signatures, template schemas, protocol rules, and patterns.
+- **[Topic Guides (`docs/`)](docs/README.md):**
+  - [01 — Installation](docs/01-installation.md) &bull; [02 — Quickstart](docs/02-quickstart.md) &bull; [03 — Text Formatting](docs/03-text-formatting.md)
+  - [04 — Buttons & Callbacks](docs/04-buttons-and-callbacks.md) &bull; [05 — Blocks](docs/05-blocks.md) &bull; [06 — Message Builders](docs/06-message-builders.md)
+  - [07 — Sending, Editing & Streaming](docs/07-sending-editing-replying.md) &bull; [08 — Plain-Text Fallback](docs/08-plain-text-fallback.md) &bull; [09 — Full Bot Example](docs/09-full-example.md)
+  - [10 — Troubleshooting](docs/10-troubleshooting.md) &bull; [11 — Advanced Toolkit](docs/11-advanced-toolkit.md)
+
+---
+
+## Running Tests
+
+```bash
+pytest -v
+```
+
+All `33` unit and Kurigram serialization tests live in [tests/test_telepyro_plus.py](tests/test_telepyro_plus.py).
+
+---
+
+## License & Author
+
+Licensed under the [MIT License](LICENSE).  
+Maintained by **Kamal Kumar** — [@devkamal0808](https://github.com/devkamal0808)
